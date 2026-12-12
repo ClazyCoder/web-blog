@@ -1,8 +1,8 @@
 import React from 'react';
-import * as Layouts from "../layouts";
+import ListLayout from '../layouts/listLayout';
 
 const BoardList: React.FC = () => {
-    return <Layouts.ListLayout />;
+    return <ListLayout />;
 };
 
-export default BoardList; 
+export default BoardList;

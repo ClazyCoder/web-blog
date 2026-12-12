@@ -139,7 +139,7 @@ interface CodeBlockHeaderProps {
 }
 
 const CodeBlockHeader: React.FC<CodeBlockHeaderProps> = ({ language, copied, onCopy }) => (
-    <div className="flex min-h-11 items-center justify-between gap-3 border-b border-slate-700/80 bg-[#182235] px-3 sm:px-4">
+    <div className="flex min-h-11 items-center justify-between gap-3 border-b border-slate-700/80 bg-[#173127] px-3 sm:px-4">
         <div className="flex min-w-0 items-center gap-2.5">
             <span
                 className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-emerald-400/10 font-mono text-[11px] font-bold text-emerald-300 ring-1 ring-inset ring-emerald-300/15"
@@ -254,7 +254,7 @@ const MermaidDiagram: React.FC<{ code: string }> = ({ code }) => {
                 aria-hidden={error ? true : undefined}
             />
             {error ? (
-                <pre className="m-0 overflow-x-auto bg-[#111827] px-5 py-5 font-mono text-[13px] leading-6 text-slate-200 whitespace-pre-wrap">
+                <pre className="m-0 overflow-x-auto bg-[#0a1916] px-5 py-5 font-mono text-[13px] leading-6 text-slate-200 whitespace-pre-wrap">
                     {code}
                 </pre>
             ) : null}
@@ -287,14 +287,14 @@ const MarkdownCodeBlock: React.FC<{ children: React.ReactNode }> = ({ children }
     };
 
     return (
-        <div className="code-block relative my-6 overflow-hidden rounded-xl border border-slate-700/80 bg-[#111827] shadow-[0_14px_34px_-22px_rgba(15,23,42,0.85)] ring-1 ring-black/5 dark:shadow-black/30">
+        <div className="code-block relative my-6 overflow-hidden rounded-xl border border-slate-700/80 bg-[#0a1916] shadow-[0_14px_34px_-22px_rgba(15,23,42,0.85)] ring-1 ring-black/5 dark:shadow-black/30">
             <div className="absolute inset-x-0 top-0 z-10 h-px bg-gradient-to-r from-transparent via-emerald-400/70 to-transparent" aria-hidden="true" />
             <CodeBlockHeader language={language} copied={copied} onCopy={handleCopy} />
             <InCodeFenceContext.Provider value={true}>
                 {language === 'mermaid' ? (
                     <MermaidDiagram code={codeText} />
                 ) : (
-                    <pre className="m-0 overflow-x-auto bg-[#111827] px-5 py-5 font-mono text-[13px] leading-6 text-slate-200 sm:px-6 sm:text-sm">
+                    <pre className="m-0 overflow-x-auto bg-[#0a1916] px-5 py-5 font-mono text-[13px] leading-6 text-slate-200 sm:px-6 sm:text-sm">
                         {children}
                     </pre>
                 )}

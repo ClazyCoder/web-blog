@@ -1,88 +1,96 @@
-import React, { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
+import api from '../utils/api';
+import { chosenIcon } from '../utils/postIcons';
+import PixelIcon from './PixelIcon';
 import PostTags from './PostTags';
 
-export interface ContentCardProps {
-    id: string;
+export interface PostSummary {
+    id: number;
     title: string;
-    text: string;
-    last_updated: string;
-    imgSrc?: string;
-    tags?: string[];
-    index?: number;
-    isSecret?: boolean;
+    tags: string[];
+    excerpt: string | null;
+    is_secret: boolean;
+    view_count: number;
+    created_at: string;
+    thumbnail: string | null;
+    thumbnail_source?: string | null;
 }
 
-const ContentCard: React.FC<ContentCardProps> = ({
-    id,
-    title,
-    text,
-    last_updated,
-    imgSrc,
-    tags = [],
-    index = 0,
-    isSecret = false,
-}) => {
-    const [imgError, setImgError] = useState(false);
+export interface ContentCardProps {
+    post: PostSummary;
+    onSelectTag?: (tag: string) => void;
+}
 
-    // XSS 방지: 안전한 이미지 URL만 허용
-    const isSafeImageUrl = imgSrc &&
-        (imgSrc.startsWith('http://') ||
-         imgSrc.startsWith('https://') ||
-         imgSrc.startsWith('/'));
+function thumbnailUrl(url: string | null) {
+    if (!url) return null;
+    if (/^https?:\/\//i.test(url)) return url;
+    if (url.startsWith('/uploads/images/') || /^\/api\/icons\/\d+\/file$/.test(url)) {
+        return api.getUri({ url });
+    }
+    return null;
+}
 
-    const hasValidImage = isSafeImageUrl && !imgError;
+function PostVisual({ post }: { post: PostSummary }) {
+    const [failed, setFailed] = useState(false);
+    const [vertical, setVertical] = useState(false);
+    const [expanded, setExpanded] = useState(false);
+    const dialog = useRef<HTMLDialogElement>(null);
+    const url = thumbnailUrl(post.thumbnail);
+    const source = post.thumbnail_source;
 
+    if (!url || failed || source?.startsWith('builtin:')) {
+        return (
+            <div className="post-visual pixel-tile">
+                <PixelIcon name={chosenIcon(source, post.tags)} />
+            </div>
+        );
+    }
+
+    const icon = source?.startsWith('icon:');
+    const gif = /\.gif(?:[?#]|$)/i.test(url);
     return (
-        <article
-            className="group relative flex flex-col bg-white dark:bg-gray-800 rounded-2xl overflow-hidden border border-gray-100 dark:border-gray-700/50 shadow-sm transition-all duration-300 hover:shadow-lg hover:border-emerald-200 dark:hover:border-emerald-800 hover:-translate-y-1 animate-fade-in-up"
-            style={{ animationDelay: `${index * 80}ms` }}
-        >
-            {/* 썸네일 */}
-            {hasValidImage ? (
-                <div className="overflow-hidden">
-                    <img
-                        src={imgSrc}
-                        alt={title}
-                        loading="lazy"
-                        className="w-full h-48 object-cover transition-transform duration-500 group-hover:scale-105"
-                        onError={() => setImgError(true)}
-                    />
+        <>
+            <button type="button" className={`post-visual preview-tile${vertical ? ' pixel-tile' : ''}${icon ? ' icon-tile' : ''}`}
+                onClick={() => { setExpanded(true); dialog.current?.showModal(); }} aria-label={`${post.title} 대표 이미지 확대`}>
+                <img src={url} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer"
+                    onLoad={({ currentTarget }) => setVertical(currentTarget.naturalWidth < currentTarget.naturalHeight)}
+                    onError={() => setFailed(true)} />
+                {gif && <span>GIF</span>}
+            </button>
+            <dialog className="visual-dialog" ref={dialog} onClose={() => setExpanded(false)} aria-label={`${post.title} 대표 이미지`}
+                onClick={event => { if (event.target === event.currentTarget) event.currentTarget.close(); }}>
+                <div>
+                    <header><strong>{post.title}</strong>
+                        <button type="button" onClick={() => dialog.current?.close()} aria-label="닫기">×</button>
+                    </header>
+                    {expanded && <img src={url} alt={post.title} referrerPolicy="no-referrer" />}
                 </div>
-            ) : (
-                <div className="h-1 bg-emerald-600 dark:bg-emerald-400" aria-hidden="true" />
-            )}
+            </dialog>
+        </>
+    );
+}
 
-            {/* 본문 */}
-            <div className="flex flex-1 flex-col p-5">
-                <h3 className="font-semibold text-gray-900 dark:text-white text-lg leading-7 line-clamp-3 mb-2 [word-break:keep-all] wrap-anywhere group-hover:text-emerald-600 dark:group-hover:text-emerald-400 transition-colors">
-                    <Link to={`/board/${id}`} className="post-card-link">
-                        {title}
-                    </Link>
+export default function ContentCard({ post, onSelectTag }: ContentCardProps) {
+    const date = post.created_at.slice(0, 10).replaceAll('-', '.');
+    return (
+        <article className="forest-post">
+            <PostVisual key={post.thumbnail} post={post} />
+            <div className="min-w-0">
+                <h3>
+                    {post.is_secret && <span className="secret-badge">비밀글</span>}
+                    <Link to={`/board/${post.id}`} className="post-card-link">{post.title}</Link>
                 </h3>
-
-                {text && (
-                    <p className="text-sm text-gray-500 dark:text-gray-400 line-clamp-2 mb-3 leading-relaxed">
-                        {text}
-                    </p>
-                )}
-
-                {/* 태그 */}
-                <div className="mb-3 space-y-2">
-                    {isSecret && <span className="text-xs font-medium text-amber-700 dark:text-amber-300">비밀글</span>}
-                    <PostTags tags={tags} />
-                </div>
-
-                {/* 날짜 */}
-                <div className="mt-auto pt-2 flex items-center gap-1.5 text-[13px] text-gray-600 dark:text-gray-300">
-                    <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
-                    </svg>
-                    {last_updated}
+                {onSelectTag && post.excerpt && <p className="line-clamp-2">{post.excerpt}</p>}
+                <div className="post-meta">
+                    <time dateTime={post.created_at}>{date}</time>
+                    {onSelectTag && <span>조회 {post.view_count}</span>}
+                    <PostTags tags={post.tags} onSelect={onSelectTag} />
                 </div>
             </div>
+            <svg className="post-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
+                <path d="M3 12h18m-7-7 7 7-7 7" />
+            </svg>
         </article>
     );
-};
-
-export default ContentCard;
+}

@@ -10,11 +10,38 @@
 | `create_post`, `update_post`, `delete_post` | 글 작성·수정·소프트 삭제 제안 |
 | `list_images`, `read_image` | 이미지 메타데이터와 URL 조회. 원본 픽셀을 MCP 응답에 포함하지 않습니다. |
 | `upload_image`, `update_image`, `replace_image`, `delete_image` | 업로드·설명 수정·파일 교체·소프트 삭제 제안 |
+| `list_icons` | 기본 아이콘 키와 등록한 아이콘 목록 조회 |
+| `create_icon` | 여러 글에서 재사용할 SVG 아이콘 등록 제안 |
 | `get_change_request` | 해당 OAuth 클라이언트가 만든 요청의 처리 상태 조회 |
 
-모든 변경은 **제안 → 관리자 브라우저 검토 → 명시적 승인 및 실행** 순서로 처리합니다. 신규 글과 이미지 업로드에도 동일한 승인 절차를 적용합니다. `update_post`는 편집 가능 필드의 전체 교체입니다. 기존 필드를 먼저 읽고 유지할 값을 포함해야 합니다. 생략한 `status`는 `draft`, `is_secret`은 `false`, `tags`는 빈 배열이 됩니다. 승인 화면에서 실제 저장할 전체 필드와 본문 차이를 확인할 수 있습니다.
+모든 변경은 **제안 → 관리자 브라우저 검토 → 명시적 승인 및 실행** 순서로 처리합니다. 신규 글과 이미지 업로드, 아이콘 등록에도 동일한 승인 절차를 적용합니다. `update_post`는 `thumbnail_source`를 제외한 편집 가능 필드를 전체 교체합니다. 기존 필드를 먼저 읽고 유지할 값을 포함해야 합니다. 생략한 `status`는 `draft`, `is_secret`은 `false`, `tags`는 빈 배열이 됩니다. 승인 화면에서 실제 저장할 전체 필드와 본문 차이를 확인할 수 있습니다.
 
-이미지는 단일 프레임 PNG/JPEG/WebP, 입력 및 정규화 결과 각각 2 MiB 이하, 1,600만 픽셀 이하만 허용합니다. 최대 1920×1920으로 축소하고 메타데이터를 제거한 PNG로 저장합니다. GIF·SVG·원격 URL 다운로드는 지원하지 않습니다. 파일명은 표시용으로만 사용하며 저장 경로에는 사용하지 않습니다.
+본문 첨부 이미지를 다루는 `upload_image`와 `replace_image`는 단일 프레임 PNG/JPEG/WebP, 입력 및 정규화 결과 각각 2 MiB 이하, 1,600만 픽셀 이하만 허용합니다. 최대 1920×1920으로 축소하고 메타데이터를 제거한 PNG로 저장합니다. GIF·SVG·원격 URL 다운로드는 지원하지 않습니다. 파일명은 표시용으로만 사용하며 저장 경로에는 사용하지 않습니다.
+
+### 아이콘과 대표 이미지
+
+`create_post`와 `update_post`의 `post.thumbnail_source`로 대표 이미지를 선택합니다. `read_post`와 `list_posts`에서도 같은 값을 확인할 수 있습니다.
+
+| 값 | 동작 |
+| --- | --- |
+| `null` | 자동 선택으로 초기화합니다. |
+| `builtin:server` | 기본 아이콘을 선택합니다. `server`, `monitor`, `kubernetes`, `camera`, `chip`, `bot`, `cat`을 사용할 수 있습니다. |
+| `icon:7` | `list_icons`의 `items`에서 고른 아이콘의 `thumbnail_source`를 그대로 전달합니다. |
+| `image:/uploads/images/example.png` | 본문의 마크다운 이미지 또는 HTML `img`를 선택합니다. 본문에 있는 HTTP(S) 이미지도 `image:https://example.com/pic.png` 형식으로 지정할 수 있습니다. |
+
+새 글에서 이 필드를 생략하면 자동 선택합니다. 글을 수정할 때 생략하면 기존 선택을 유지하고, 선택한 이미지가 본문에서 사라지면 자동 선택으로 돌아갑니다. 본문에 없는 이미지나 다른 글에 연결된 업로드를 직접 지정하면 거절됩니다. `replace_image`와 `delete_image`도 해당 업로드를 선택한 글의 대표 이미지 경로를 교체하거나 자동 선택으로 초기화합니다.
+
+새 아이콘은 아래 인수로 `create_icon`에 제안합니다. `name`은 1~80자이며 `svg`에는 128 KiB 이하의 UTF-8 SVG 문자열을 전달합니다. 그룹과 기본 도형만 허용합니다. 스크립트, 스타일, 외부 참조, 텍스트를 포함한 SVG는 거절됩니다.
+
+```json
+{
+  "name": "서버 랙",
+  "svg": "<svg viewBox='0 0 16 16'><rect x='2' y='2' width='12' height='5' fill='#5873fc'/><rect x='2' y='9' width='12' height='5' fill='#5873fc'/></svg>",
+  "idempotency_key": "server-rack-icon-01"
+}
+```
+
+관리자가 브라우저에서 아이콘 미리보기를 검토하고 승인한 뒤 `get_change_request`가 `executed`를 반환하면 `result.thumbnail_source`를 새 글 또는 글 수정 제안에 사용할 수 있습니다. 글 변경도 별도 승인이 필요합니다. 선택한 등록 아이콘을 승인 전에 삭제하거나 이름을 바꾸면 글 제안은 `stale` 상태로 종료됩니다. 아이콘 이름 변경과 삭제는 블로그 관리 화면에서 처리합니다.
 
 ## 승인 보장과 신뢰 경계
 
@@ -72,8 +99,8 @@ MCP_ENABLED=true
 | `blog:read_private` | `blog:read`에 추가하여 초안·비밀글 조회 |
 | `blog:propose` | `blog:read_private`와 함께 글 변경 제안 |
 | `images:read` | 공개 글에 연결된 공개 이미지 조회 |
-| `images:read_private` | `images:read`에 추가하여 비공개·미연결 이미지 조회 |
-| `images:propose` | `images:read_private`와 함께 이미지 변경 제안 |
+| `images:read_private` | 비공개·미연결 이미지 조회, 아이콘 목록 조회, 글에 등록 아이콘 선택 |
+| `images:propose` | `images:read_private`와 함께 이미지 변경 및 SVG 아이콘 등록 제안 |
 
 권한 동의 화면에서는 공개 읽기만 기본 선택합니다. 연결된 이미지가 있는 글을 바꾸려면 이미지의 비공개 읽기·변경 제안 권한도 필요합니다. 글에 연결된 이미지를 바꾸려면 글의 비공개 읽기·변경 제안 권한도 필요합니다. 권한 부족 시 자동 확장하지 않습니다.
 
@@ -88,7 +115,7 @@ MCP_ENABLED=true
 ## 설치와 배포
 
 1. 기존 DB와 uploads 볼륨을 백업합니다. `.env.example`을 참고하여 공개 origin, MCP 활성화, Redis 인증을 설정합니다. 클라이언트 등록 설정은 필요하지 않습니다.
-2. `server`에서 `uv sync --frozen --extra dev`, `uv run alembic upgrade head`로 의존성과 마이그레이션을 적용합니다. 신규 revision은 `7e9a1c2d4f60`입니다. 기존 데이터는 유지하며 MCP 테이블 3개와 이미지 보존 플래그를 추가합니다.
+2. `server`에서 `uv sync --frozen --extra dev`, `uv run alembic upgrade head`로 의존성과 마이그레이션을 적용합니다. `7e9a1c2d4f60`은 MCP 테이블 3개와 이미지 보존 플래그를, `982bf9107dce`는 `icons` 테이블과 `posts.thumbnail_source`를 추가합니다. 기존 글은 자동 선택 상태로 유지됩니다.
 3. 기존 배포 방식으로 백엔드와 프론트엔드를 함께 빌드합니다. Docker entrypoint도 기존 방식대로 migration을 수행합니다.
 4. nginx의 `/mcp`, OAuth 및 well-known 경로를 백엔드로 전달합니다. 저장소 nginx 설정에 반영되어 있습니다. Cloudflare가 해당 기계 클라이언트 경로에 브라우저 챌린지·HTML 인증 페이지·캐시를 반환하지 않도록 별도로 확인해야 합니다. 관리자 승인 화면은 기존 브라우저 인증을 유지합니다.
 5. 공개 HTTPS에서 metadata, OAuth+PKCE 연결, `list_posts`, 승인 전후 상태를 확인합니다. 이 저장소의 로컬 테스트는 운영 Cloudflare 정책이나 실제 모델 계정 연결을 검증하지 않습니다.

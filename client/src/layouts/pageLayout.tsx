@@ -485,7 +485,8 @@ const PageLayout: React.FC = () => {
                 {/* 메인 콘텐츠 영역 */}
                 <article className="flex-1 min-w-0 max-w-4xl mx-auto xl:mx-0 animate-fade-in-up">
                     {/* 헤더 섹션 */}
-                    <header className="max-w-3xl mx-auto mb-6 sm:mb-8">
+                    <header className="article-heading max-w-3xl mx-auto mb-6 sm:mb-8">
+                        <Link to="/board" className="article-back">← 전체 글</Link>
                         <h1 className="text-2xl sm:text-3xl md:text-4xl font-bold mb-4 text-gray-900 dark:text-white [word-break:keep-all] wrap-anywhere">
                             {pageData.title}
                         </h1>

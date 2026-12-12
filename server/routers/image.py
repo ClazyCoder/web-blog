@@ -20,6 +20,7 @@ from db.session import get_db
 from models.image import Image
 from models.post import Post
 from services.image_cleanup import run_cleanup, ORPHAN_TTL_HOURS, SOFT_DELETE_TTL_DAYS
+from services.post_visuals import replace_thumbnail_reference
 from rate_limit import limiter
 
 logger = logging.getLogger(__name__)
@@ -379,15 +380,21 @@ async def delete_image(
         current_user: 현재 로그인한 사용자 (JWT 검증)
         db: 비동기 데이터베이스 세션
     """
-    # DB에서 이미지 정보 조회 (storage_key 정확 매칭)
-    stmt = select(Image).filter(Image.storage_key == f"images/{filename}").with_for_update()
-    result = await db.execute(stmt)
-    image = result.scalar_one_or_none()
-
+    # Keep the same post-before-image lock order as editing and MCP approval.
+    key = f"images/{filename}"
+    owner = await db.scalar(select(Image.post_id).where(Image.storage_key == key))
+    post = None
+    if owner:
+        post = await db.scalar(select(Post).where(Post.id == owner).with_for_update())
+    image = await db.scalar(select(Image).where(Image.storage_key == key).with_for_update())
     if not image:
         raise HTTPException(status_code=404, detail="Image not found")
+    if image.post_id != owner:
+        raise HTTPException(409, "Image ownership changed")
 
     try:
+        if post:
+            post.thumbnail_source = replace_thumbnail_reference(post.thumbnail_source, key)
         # 실제 파일 삭제
         # storage_key에서 실제 파일 경로 추출
         file_path = UPLOAD_DIR / image.filename

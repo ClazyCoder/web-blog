@@ -5,7 +5,7 @@ import api from '../utils/api';
 interface Client { client_id: string; client_name: string; redirect_uris: string[]; scopes: string[]; auth_method: string; source: 'manual' | 'automatic'; authorization_status: 'registered_only' | 'authorized'; csrf: string }
 interface Registry { clients: Client[]; create_id: string; csrf: string }
 type Operation = { action: 'create' | 'update' | 'delete' | 'rotate'; client?: Client };
-const labels: Record<string, string> = { 'blog:read': '공개 글 읽기', 'blog:read_private': '비공개 글 읽기', 'blog:propose': '글 변경 제안', 'images:read': '공개 이미지 읽기', 'images:read_private': '비공개 이미지 읽기', 'images:propose': '이미지 변경 제안' };
+const labels: Record<string, string> = { 'blog:read': '공개 글 읽기', 'blog:read_private': '비공개 글 읽기', 'blog:propose': '글 변경 제안', 'images:read': '공개 이미지 읽기', 'images:read_private': '비공개 이미지 및 아이콘 읽기', 'images:propose': '이미지 변경 및 아이콘 등록 제안' };
 const verbs = { create: '클라이언트 등록', update: '설정 저장 및 기존 연결 해제', delete: '등록 삭제 및 모든 연결 해제', rotate: '비밀값 재발급 및 기존 연결 해제' };
 
 export default function McpClients({ resource, refreshVersion, onChanged }: { resource: string; refreshVersion: number; onChanged: () => Promise<void> }) {
@@ -74,7 +74,7 @@ export default function McpClients({ resource, refreshVersion, onChanged }: { re
             <p>ChatGPT·Claude 등 사용하는 앱의 원격 MCP 연결 화면에 아래 주소를 입력해 주세요.</p>
             <div className="admin-endpoint"><code>{resource}</code><button onClick={() => void copy(resource)}>서버 주소 복사</button></div>
             <ol><li>앱에서 서버 주소를 추가합니다.</li><li>열리는 블로그 화면에서 관리자 계정으로 로그인합니다.</li><li>반환 주소와 요청 권한을 확인하고 연결을 허용합니다.</li></ol>
-            <p>자동 등록을 지원하는 앱은 ID를 미리 만들 필요가 없습니다. 글과 이미지 변경에는 연결 후에도 건별 승인이 필요합니다.</p>
+            <p>자동 등록을 지원하는 앱은 ID를 미리 만들 필요가 없습니다. 글과 이미지 변경, 아이콘 등록에는 연결 후에도 건별 승인이 필요합니다.</p>
             <details className="mcp-manual-help"><summary>앱에서 클라이언트 ID·비밀값을 요구하나요?</summary>
                 <p>아래에서 수동 등록한 뒤 발급된 정보를 앱에 입력해 주세요. 반환 주소는 해당 앱이 안내한 정확한 OAuth 콜백 주소를 사용합니다. 자동 등록을 지원하지 않는 앱에만 필요합니다.</p>
                 <button disabled={!registry || busy} onClick={() => open({ action: 'create' })}>수동 클라이언트 등록</button>

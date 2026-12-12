@@ -1,5 +1,5 @@
 import React from 'react';
-import { PageLayout } from '../layouts';
+import PageLayout from '../layouts/pageLayout';
 import { useParams } from 'react-router-dom';
 
 const PageRoute: React.FC = () => {

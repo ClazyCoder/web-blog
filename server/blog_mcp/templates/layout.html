@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>{% block title %}{% endblock %} · {{ site_name }}</title>
+  <link rel="icon" href="/forest-cat.svg">
+  <style>
+    :root { color-scheme:dark; --bg:#0b1715; --panel:#11271f; --line:#233d33; --text:#edf8f3; --muted:#a0beb0; --mint:#79e4a3 }
+    * { box-sizing:border-box }
+    body { margin:0; background:var(--bg); color:var(--text); font:16px/1.65 "Noto Sans KR","Apple SD Gothic Neo","Malgun Gothic",sans-serif; word-break:keep-all; overflow-wrap:anywhere }
+    main { max-width:800px; margin:auto; padding:0 clamp(16px,5vw,40px) 56px }
+    header, .brand, .actions, .scope { display:flex; align-items:center; gap:12px }
+    header { padding:20px 0; justify-content:space-between; border-bottom:1px solid var(--line) }
+    .brand { color:var(--text); font:bold 21px/1.25 Consolas,monospace; text-decoration:none }
+    .brand img { flex:none }
+    a, summary { color:var(--mint); text-underline-offset:4px; cursor:pointer }
+    header>a:last-child { white-space:nowrap; color:var(--muted); font-size:14px }
+    h1 { margin:32px 0 20px; font-size:clamp(24px,5vw,30px); letter-spacing:-.04em }
+    h2, legend { margin:0 0 12px; padding:0; font-size:18px; font-weight:700 }
+    section, form, dl { margin:18px 0; padding:clamp(16px,4vw,24px); background:var(--panel); border:1px solid var(--line); border-radius:12px }
+    dl { display:grid; grid-template-columns:auto 1fr; gap:10px 22px }
+    dt, p, small { color:var(--muted) }
+    dd, pre, p:last-child { margin:0 }
+    p { margin:0 0 10px }
+    strong, [role=status] { color:var(--text) }
+    code, pre, small { font:14px/1.6 "Cascadia Mono",Consolas,monospace }
+    code { color:var(--mint) }
+    pre { white-space:pre-wrap; overflow-wrap:anywhere; max-height:460px; overflow:auto }
+    .notice { border-left:3px solid #ffac73; padding-left:14px; color:var(--text) }
+    .preview { display:block; max-width:100%; max-height:380px; margin:10px 0; object-fit:contain; background:#e7ede8; border-radius:6px }
+    fieldset { margin:0 0 20px; padding:0; min-width:0; border:0 }
+    .scope { min-height:46px; border-bottom:1px solid var(--line); cursor:pointer }
+    .scope small { margin-left:auto }
+    input[type=checkbox] { flex:none; width:18px; height:18px; margin:0; accent-color:var(--mint) }
+    input[type=password], button { padding:11px 16px; background:var(--bg); border:1px solid #507962; border-radius:7px; font:inherit; color:var(--text) }
+    input[type=password] { display:block; width:100%; margin:8px 0 16px }
+    .actions { flex-wrap:wrap; margin-top:20px }
+    button { cursor:pointer; font-weight:600 }
+    button[value=approve], button[value=allow] { background:var(--mint); color:var(--bg); border-color:var(--mint) }
+    :focus-visible { outline:2px solid var(--mint); outline-offset:4px }
+    @media (max-width:540px) {
+      dl { grid-template-columns:100%; gap:0 }
+      dt { font-size:14px }
+      dd + dt { margin-top:10px }
+      .scope { display:grid; padding:9px 0; grid-template-columns:18px auto; row-gap:0 }
+      .scope small { margin:0; grid-column:2 }
+      button { width:100% }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <a class="brand" href="/"><img src="/forest-cat.svg" width="36" height="36" alt="">{{ site_name }}</a>
+      <a href="/admin">관리자 페이지</a>
+    </header>
+    <h1>{{ self.title() }}</h1>
+    {% block content %}{% endblock %}
+  </main>
+</body>
+</html>

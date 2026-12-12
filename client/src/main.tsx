@@ -3,7 +3,8 @@ import ReactDOM from 'react-dom/client';
 import './index.css';
 import App from './App';
 import { BrowserRouter } from 'react-router-dom';
-import * as Layouts from "./layouts";
+import Header from './layouts/header';
+import Footer from './layouts/footer';
 import { AuthProvider } from './context/AuthContext';
 import { ThemeProvider } from './context/ThemeContext';
 
@@ -17,9 +18,9 @@ root.render(
             <ThemeProvider>
                 <AuthProvider>
                     <div className="min-h-screen flex flex-col bg-gray-50 dark:bg-gray-900 transition-colors duration-200">
-                        <Layouts.Header />
+                        <Header />
                         <App />
-                        <Layouts.Footer />
+                        <Footer />
                     </div>
                 </AuthProvider>
             </ThemeProvider>

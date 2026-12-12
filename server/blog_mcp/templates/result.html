@@ -1,2 +1,15 @@
-<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>변경 요청 처리 결과</title></head>
-<body><main><h1>변경 요청 처리 결과</h1><p role="status">{{ result.state }}</p><p>executed: 실행 완료 · rejected: 거절 · stale: 원본 변경으로 실행하지 않음 · expired: 만료</p><a href="{{ result.review_url }}">요청 다시 보기</a><p><a href="/">블로그로 돌아가기</a></p></main></body></html>
+{% extends "layout.html" %}
+{% block title %}변경 요청 처리 결과{% endblock %}
+{% block content %}
+{% set messages = {
+  'executed': '변경을 적용했습니다.',
+  'rejected': '요청을 거절했습니다.',
+  'stale': '원본이 변경되어 적용하지 않았습니다. 최신 내용으로 다시 제안해 주세요.',
+  'expired': '승인 기한이 지났습니다. 새 요청을 만들어 주세요.'
+} %}
+<section>
+  <p role="status">{{ messages.get(result.state, '요청 상태를 확인해 주세요.') }}</p>
+  <code>{{ result.state }}</code>
+</section>
+<a href="{{ result.review_url }}">요청 다시 보기</a>
+{% endblock %}

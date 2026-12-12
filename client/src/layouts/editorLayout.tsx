@@ -1,4 +1,4 @@
-import React, { useCallback, useState, useEffect, useRef } from 'react';
+import React, { useCallback, useState, useEffect, useMemo, useRef } from 'react';
 import axios from 'axios';
 import { useParams, useNavigate } from 'react-router-dom';
 import ReactMarkdown from 'react-markdown';
@@ -11,18 +11,25 @@ import rehypeRaw from 'rehype-raw';
 import rehypeSanitize, { defaultSchema } from 'rehype-sanitize';
 import 'highlight.js/styles/github-dark-dimmed.css';
 import { useAuth } from '../context/useAuth';
-import { setNavigationGuard, clearNavigationGuard } from '../utils/navigationGuard';
+import { setNavigationGuard, clearNavigationGuard, confirmNavigation } from '../utils/navigationGuard';
 import { UnauthorizedAccess, EditorSidebar } from '../components';
 import MarkdownCodeBlock from '../components/MarkdownCodeBlock';
 import MarkdownCode from '../components/MarkdownCode';
+import ThumbnailPicker from '../components/ThumbnailPicker';
+import { collectBodyImages, resolveEditorThumbnail } from '../utils/thumbnailImages';
 import api from '../utils/api';
+import './editor.css';
 
 interface EditorData {
     title: string;
     markdown: string;
     tags: string[];
     isSecret: boolean;
+    thumbnailSource: string | null;
 }
+
+const emptyPost: EditorData = { title: '', markdown: '', tags: [], isSecret: false, thumbnailSource: null };
+const imageOrigins = [window.location.origin, new URL(api.getUri({ url: '/' }), window.location.href).origin];
 
 interface UploadProgress {
     fileName: string;
@@ -56,6 +63,7 @@ interface EditorPostResponse {
     is_secret?: boolean;
     status: string;
     images?: EditorImageResponse[];
+    thumbnail_source?: string | null;
 }
 
 interface ApiErrorResponse {
@@ -194,7 +202,7 @@ const EditorMarkdownPreview = React.memo<EditorMarkdownPreviewProps>(({ markdown
 
                 return isSafeUrl ? (
                     <img
-                        src={src}
+                        src={src.startsWith('/uploads/images/') ? api.getUri({ url: src }) : src}
                         alt={alt || '이미지'}
                         className="rounded-lg shadow-lg my-4 max-w-full h-auto"
                     />
@@ -214,12 +222,9 @@ const EditorLayout: React.FC = () => {
     const { isAuthenticated, isLoading } = useAuth();
     const [postId, setPostId] = useState<number | null>(paramId ? Number(paramId) : null);
     const [originalStatus, setOriginalStatus] = useState<string | null>(null); // 기존 글의 원래 상태
-    const [editorData, setEditorData] = useState<EditorData>({
-        title: '',
-        markdown: '',
-        tags: [],
-        isSecret: false,
-    });
+    const [editorData, setEditorData] = useState<EditorData>(emptyPost);
+    const images = useMemo(() => collectBodyImages(editorData.markdown), [editorData.markdown]);
+    const thumbnailSource = resolveEditorThumbnail(editorData.thumbnailSource, images, imageOrigins);
     const [isPreviewMode, setIsPreviewMode] = useState(false);
     const [isSaving, setIsSaving] = useState(false);
     const [isDraftSaving, setIsDraftSaving] = useState(false);
@@ -242,17 +247,26 @@ const EditorLayout: React.FC = () => {
     const [showDraftBanner, setShowDraftBanner] = useState(false);
 
     // 변경사항 추적 (페이지 이탈 경고용)
-    const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
-    const initialDataRef = useRef<EditorData>({ title: '', markdown: '', tags: [], isSecret: false });
+    const [initial, setInitial] = useState<EditorData>(emptyPost);
+    const hasUnsavedChanges = editorData.title !== initial.title
+        || editorData.markdown !== initial.markdown
+        || JSON.stringify(editorData.tags) !== JSON.stringify(initial.tags)
+        || editorData.isSecret !== initial.isSecret
+        || editorData.thumbnailSource !== initial.thumbnailSource;
+    const newDraft = useRef<number | null>(null);
+    const latestData = useRef(editorData);
+    useEffect(() => { latestData.current = editorData; }, [editorData]);
 
     // 편집 모드: 기존 게시글 로드
     useEffect(() => {
+        if (!isAuthenticated) return;
+        const controller = new AbortController();
         if (!paramId) {
             // 새 글 작성 모드: 임시저장 글이 있는지 확인
             const fetchDrafts = async () => {
                 try {
                     const response = await api.get<{ items: DraftSummary[] }>('/api/posts', {
-                        params: { status: 'draft', limit: 5 }
+                        params: { status: 'draft', limit: 5 }, signal: controller.signal,
                     });
                     if (response.data.items.length > 0) {
                         setDrafts(response.data.items.map(d => ({
@@ -267,56 +281,50 @@ const EditorLayout: React.FC = () => {
                 }
             };
             fetchDrafts();
-            return;
+            return () => controller.abort();
         }
 
+        // 첫 임시 저장 후 URL만 새 글 ID로 바뀔 때 작성 중인 변경을 덮어쓰지 않는다.
+        if (newDraft.current === Number(paramId)) {
+            newDraft.current = null;
+            return;
+        }
         const fetchPost = async () => {
             try {
                 setIsLoadingPost(true);
-                const response = await api.get<EditorPostResponse>(`/api/posts/${paramId}`);
+                const response = await api.get<EditorPostResponse>(`/api/posts/${paramId}`, { signal: controller.signal });
                 const post = response.data;
                 const loadedData = {
                     title: post.title,
                     markdown: post.content,
                     tags: post.tags || [],
                     isSecret: Boolean(post.is_secret),
+                    thumbnailSource: post.thumbnail_source ?? null,
                 };
                 setEditorData(loadedData);
-                initialDataRef.current = loadedData;
-                setHasUnsavedChanges(false);
+                setInitial(loadedData);
                 setPostId(post.id);
                 setOriginalStatus(post.status);
 
                 // 서버 DB에서 관리하는 이미지 목록을 사이드바에 표시
-                if (post.images && post.images.length > 0) {
-                    const existingImages: UploadedImage[] = post.images.map(img => ({
-                        url: img.file_url,
-                        filename: img.original_filename || img.filename,
-                        uploadedAt: new Date(img.created_at || Date.now()).getTime(),
-                    }));
-                    setUploadedImages(existingImages);
-                }
+                setUploadedImages((post.images ?? []).map(img => ({
+                    url: img.file_url,
+                    filename: img.original_filename || img.filename,
+                    uploadedAt: new Date(img.created_at || Date.now()).getTime(),
+                })));
             } catch (err) {
+                if (axios.isCancel(err)) return;
                 console.error('게시글 로드 실패:', err);
                 alert('게시글을 불러오는데 실패했습니다.');
                 navigate('/board');
             } finally {
-                setIsLoadingPost(false);
+                if (!controller.signal.aborted) setIsLoadingPost(false);
             }
         };
 
         fetchPost();
-    }, [paramId, navigate]);
-
-    // 변경사항 감지
-    useEffect(() => {
-        const initial = initialDataRef.current;
-        const changed = editorData.title !== initial.title
-            || editorData.markdown !== initial.markdown
-            || JSON.stringify(editorData.tags) !== JSON.stringify(initial.tags)
-            || editorData.isSecret !== initial.isSecret;
-        setHasUnsavedChanges(changed);
-    }, [editorData]);
+        return () => controller.abort();
+    }, [paramId, navigate, isAuthenticated]);
 
     // 브라우저 탭 닫기/새로고침 시 경고
     useEffect(() => {
@@ -339,6 +347,7 @@ const EditorLayout: React.FC = () => {
 
     // 임시저장 글 불러오기
     const handleLoadDraft = (draftId: number) => {
+        if (!confirmNavigation()) return;
         setShowDraftBanner(false);
         navigate(`/editor/${draftId}`, { replace: true });
     };
@@ -535,6 +544,7 @@ const EditorLayout: React.FC = () => {
                 tags: editorData.tags,
                 status: targetStatus,
                 is_secret: editorData.isSecret,
+                thumbnail_source: thumbnailSource,
             };
 
             let response;
@@ -544,23 +554,21 @@ const EditorLayout: React.FC = () => {
             } else {
                 // 새 게시글 생성 (POST) — 401 시 하드 리다이렉트 방지
                 response = await api.post('/api/posts', payload, { _skipAuthRedirect: true });
-                const newId = response.data.id;
-                setPostId(newId);
-                // URL을 편집 모드로 변경 (뒤로가기 시 새 글 생성 방지)
-                setHasUnsavedChanges(false);
-                navigate(`/editor/${newId}`, { replace: true });
+                setPostId(response.data.id);
+                setShowDraftBanner(false);
             }
 
-            // 저장 성공: 초기 데이터 갱신 (이탈 경고 방지)
-            initialDataRef.current = { ...editorData };
-            setHasUnsavedChanges(false);
-
-            if (!isDraft && !isSaveOnly) {
-                // 발행 시에만 게시글 페이지로 이동
-                navigate(`/board/${response.data.id}`);
-            } else if (isSaveOnly) {
-                // 상태 유지 저장: 게시글 페이지로 이동
-                navigate(`/board/${response.data.id}`);
+            const saved = { ...editorData, thumbnailSource };
+            setInitial(saved);
+            setOriginalStatus(targetStatus);
+            const changedDuringSave = latestData.current !== editorData;
+            if (!changedDuringSave) setEditorData(saved);
+            if (!postId && (isDraft || changedDuringSave)) {
+                newDraft.current = response.data.id;
+                navigate(`/editor/${response.data.id}`, { replace: true });
+            }
+            if (!isDraft && !changedDuringSave) {
+                navigate(`/board/${response.data.id}`, { replace: !postId });
             }
         } catch (error: unknown) {
             // 세션 만료(401): 편집 내용 보존, 재로그인 안내
@@ -582,8 +590,9 @@ const EditorLayout: React.FC = () => {
 
     const handleClear = () => {
         if (confirm('작성 중인 내용을 모두 지우시겠습니까?')) {
-            setEditorData({ title: '', markdown: '', tags: [], isSecret: false });
+            setEditorData(emptyPost);
             setUploadedImages([]);
+            setTagInput('');
         }
     };
 
@@ -609,7 +618,7 @@ const EditorLayout: React.FC = () => {
 
     // Enter 키로 태그 추가
     const handleTagKeyPress = (e: React.KeyboardEvent<HTMLInputElement>) => {
-        if (e.key === 'Enter') {
+        if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
             e.preventDefault();
             handleAddTag();
         }
@@ -1008,7 +1017,7 @@ const EditorLayout: React.FC = () => {
     };
 
     // 게시글 로딩 중이면 로딩 표시
-    if (isLoadingPost) {
+    if (isLoadingPost && isAuthenticated) {
         return (
             <div className="min-h-[calc(100vh-4rem)] flex items-center justify-center bg-gray-50 dark:bg-gray-900">
                 <div className="text-center">
@@ -1050,8 +1059,8 @@ const EditorLayout: React.FC = () => {
 
     // 인증된 사용자의 에디터 화면
     return (
-        <div className="min-h-screen bg-gray-50 dark:bg-gray-900">
-            <div className="max-w-[1920px] mx-auto">
+        <div className="forest-editor">
+            <div className="editor-sheet">
                 {/* 임시저장 배너 */}
                 {showDraftBanner && drafts.length > 0 && (
                     <div className="bg-amber-50 dark:bg-amber-900/20 border-b border-amber-200 dark:border-amber-800 px-4 py-3">
@@ -1081,16 +1090,17 @@ const EditorLayout: React.FC = () => {
                 )}
 
                 {/* 헤더 */}
-                <div className="bg-white dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700 px-4 py-3">
-                    <div className="flex flex-col sm:flex-row sm:items-center gap-3 mb-3">
+                <div className="editor-heading">
+                    <div className="flex flex-col sm:flex-row sm:items-center gap-3">
                         <input
                             type="text"
                             value={editorData.title}
                             onChange={(e) => setEditorData({ ...editorData, title: e.target.value })}
                             placeholder="제목을 입력하세요"
-                            className="w-full sm:flex-1 text-xl sm:text-2xl font-bold bg-transparent border-none outline-none text-gray-900 dark:text-white placeholder-gray-400"
+                            aria-label="글 제목"
+                            className="editor-title"
                         />
-                        <div className="flex items-center gap-2 shrink-0 overflow-x-auto">
+                        <div className="editor-actions">
                             {/* 모바일 전용 편집/미리보기 토글 */}
                             <button
                                 onClick={handleToggleMobilePreviewMode}
@@ -1149,10 +1159,36 @@ const EditorLayout: React.FC = () => {
                             )}
                         </div>
                     </div>
+                    <div className="editor-meta">
+                        <ThumbnailPicker source={thumbnailSource} tags={editorData.tags} images={images}
+                            uploaded={uploadedImages} origins={imageOrigins}
+                            onSelect={value => setEditorData(data => ({ ...data, thumbnailSource: value }))} />
+                        <label><input type="checkbox" checked={editorData.isSecret} aria-label="비밀글로 설정"
+                            onChange={e => setEditorData({ ...editorData, isSecret: e.target.checked })} /> 비밀글</label>
+                        <div className="editor-tags">
+                            <input type="text" aria-label="태그" value={tagInput} onChange={e => setTagInput(e.target.value)}
+                                onKeyDown={handleTagKeyPress} placeholder="태그를 입력하고 Enter를 누르세요" />
+                            <button onClick={handleAddTag}>추가</button>
+                        </div>
+                        <button className="editor-uploads" onClick={() => setIsSidebarOpen(true)} title="업로드된 이미지 보기"
+                            aria-label={`이미지 보관함 ${uploadedImages.length}개`}>
+                            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+                                <rect x="3" y="3" width="18" height="18" rx="2" />
+                                <path d="M3 17l5-5 3 3 4-5 6 6" /><circle cx="9" cy="8" r="1.5" />
+                            </svg>
+                            <span className="hidden sm:inline">이미지 보관함</span><span>{uploadedImages.length}</span>
+                        </button>
+                    </div>
+                    {editorData.tags.length > 0 && <div className="editor-tag-list">
+                        {editorData.tags.map(tag => <button key={tag} onClick={() => handleRemoveTag(tag)}
+                            aria-label={tag + ' 태그 제거'}>#{tag} ×</button>)}
+                    </div>}
+                    {editorData.thumbnailSource !== thumbnailSource &&
+                        <p role="status">선택한 이미지가 본문에 없어 저장 시 썸네일이 자동 선택으로 바뀝니다.</p>}
                 </div>
 
                 {/* 툴바 */}
-                <div className="bg-white dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700 px-4 py-2">
+                <div className="editor-toolbar">
                     <div className="flex items-center gap-1 overflow-x-auto" onMouseDown={(e) => { if ((e.target as HTMLElement).closest('.toolbar-btn')) e.preventDefault(); }}>
                         <button onClick={() => insertMarkdown('h1', '제목')} className="toolbar-btn" title="제목 1">
                             <span className="font-bold text-base">H1</span>
@@ -1244,7 +1280,7 @@ const EditorLayout: React.FC = () => {
                 )}
 
                 {/* 에디터 영역 */}
-                <div id="editor-container" className="flex flex-col lg:flex-row h-[calc(100vh-180px)]">
+                <div id="editor-container" className="flex flex-col lg:flex-row">
                     {/* 편집기 */}
                     <div
                         className={`relative ${isPreviewMode ? 'hidden lg:block' : 'block'}`}
@@ -1296,7 +1332,7 @@ const EditorLayout: React.FC = () => {
                             className={`overflow-y-auto bg-white dark:bg-gray-800 ${isPreviewMode ? 'block' : 'hidden lg:block'}`}
                             style={{ width: `${100 - editorWidth}%` }}
                         >
-                            <span className="p-2 text-sm italic font-bold mb-4 mt-8 text-gray-700 dark:text-gray-300">미리보기</span>
+                            <span className="editor-preview-title">미리보기</span>
                             <div className="p-6 max-w-4xl mx-auto">
                                 <div className="markdown-content">
                                     <EditorMarkdownPreview markdown={editorData.markdown || '*여기에 미리보기가 표시됩니다*'} />
@@ -1305,71 +1341,6 @@ const EditorLayout: React.FC = () => {
                         </div>
                     )}
                 </div>
-                {/* 태그 영역 */}
-                <div className="flex flex-col gap-2 p-2">
-                    <label className="inline-flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300">
-                        <input
-                            type="checkbox"
-                            checked={editorData.isSecret}
-                            onChange={(e) => setEditorData({ ...editorData, isSecret: e.target.checked })}
-                            className="w-4 h-4 rounded border-gray-300 text-emerald-600 focus:ring-emerald-500"
-                        />
-                        비밀글로 설정
-                    </label>
-                    <div className="flex items-center gap-2">
-                        <input
-                            type="text"
-                            value={tagInput}
-                            onChange={(e) => setTagInput(e.target.value)}
-                            onKeyPress={handleTagKeyPress}
-                            placeholder="태그를 입력하고 Enter를 누르세요"
-                            className="flex-1 px-3 py-1.5 text-sm bg-gray-50 dark:bg-gray-900 border border-gray-300 dark:border-gray-600 rounded outline-none focus:ring-2 focus:ring-emerald-500 text-gray-900 dark:text-white placeholder-gray-400"
-                        />
-                        <button
-                            onClick={handleAddTag}
-                            className="px-4 py-1.5 text-sm font-medium text-white bg-green-600 hover:bg-green-700 rounded transition-colors"
-                        >
-                            추가
-                        </button>
-                    </div>
-                    {editorData.tags.length > 0 && (
-                        <div className="flex flex-wrap gap-2">
-                            {editorData.tags.map((tag, index) => (
-                                <span
-                                    key={index}
-                                    className="inline-flex items-center gap-1.5 px-3 py-1 text-sm bg-emerald-100 dark:bg-emerald-900 text-emerald-700 dark:text-emerald-300 rounded-full"
-                                >
-                                    <span>{tag}</span>
-                                    <button
-                                        onClick={() => handleRemoveTag(tag)}
-                                        className="hover:text-red-600 dark:hover:text-red-400 transition-colors"
-                                        title="태그 제거"
-                                    >
-                                        <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-                                        </svg>
-                                    </button>
-                                </span>
-                            ))}
-                        </div>
-                    )}
-                </div>
-
-                {/* 플로팅 버튼 - 업로드된 이미지 보기 */}
-                <button
-                    onClick={() => setIsSidebarOpen(true)}
-                    className="fixed bottom-8 right-8 w-14 h-14 bg-emerald-600 hover:bg-emerald-700 text-white rounded-full shadow-lg hover:shadow-xl transition-all duration-200 flex items-center justify-center z-30"
-                    title="업로드된 이미지 보기"
-                >
-                    <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
-                    </svg>
-                    {uploadedImages.length > 0 && (
-                        <span className="absolute -top-1 -right-1 w-6 h-6 bg-red-500 text-white text-xs font-bold rounded-full flex items-center justify-center">
-                            {uploadedImages.length}
-                        </span>
-                    )}
-                </button>
 
                 {/* 에디터 사이드바 */}
                 <EditorSidebar
@@ -1380,34 +1351,6 @@ const EditorLayout: React.FC = () => {
                     onImageDelete={handleImageDelete}
                 />
             </div>
-
-            <style>{`
-                .toolbar-btn {
-                    padding: 0.5rem 0.75rem;
-                    font-size: 0.875rem;
-                    font-weight: 500;
-                    color: rgb(55, 65, 81);
-                    background-color: transparent;
-                    border-radius: 0.375rem;
-                    transition: background-color 0.2s;
-                }
-                .toolbar-btn:hover {
-                    background-color: rgb(243, 244, 246);
-                }
-                .dark .toolbar-btn {
-                        color: rgb(209, 213, 219);
-                }
-                .dark .toolbar-btn:hover {
-                        background-color: rgb(55, 65, 81);
-                }
-                /* 모바일에서 에디터/미리보기 영역 전체 너비 강제 */
-                @media (max-width: 1023px) {
-                    #editor-container > div {
-                        width: 100% !important;
-                        flex: 1 1 auto;
-                    }
-                }
-            `}</style>
         </div>
     );
 };

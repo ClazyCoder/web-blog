@@ -1,8 +1,8 @@
 import React from 'react';
-import * as Layouts from "../layouts";
+import EditorLayout from '../layouts/editorLayout';
 
 const Editor: React.FC = () => {
-    return <Layouts.EditorLayout />;
+    return <EditorLayout />;
 };
 
 export default Editor;

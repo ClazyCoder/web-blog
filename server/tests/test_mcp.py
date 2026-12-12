@@ -20,7 +20,7 @@ from main import app as blog_app
 from db import session as database
 from db.session import get_db
 from rate_limit import limiter
-from routers import post, image, auth as auth_router
+from routers import post, image, icons, auth as auth_router
 from security import security_headers_and_origin
 from blog_mcp.config import Settings, SCOPES
 from blog_mcp.install import install_mcp
@@ -52,7 +52,7 @@ def mcp_api(api, monkeypatch):
     app.state.allowed_origins = {settings.origin}
     app.state.limiter = limiter
     app.middleware("http")(security_headers_and_origin)
-    for router in (post.router, image.router, image.files_router, auth_router.router):
+    for router in (post.router, image.router, image.files_router, icons.router, auth_router.router):
         app.include_router(router)
     app.dependency_overrides[get_db] = blog_app.dependency_overrides[get_db]
     install_mcp(app, settings)
@@ -231,6 +231,142 @@ def test_image_write_and_prompt_injection(mcp_api):
     assert (image.UPLOAD_DIR / metadata["filename"]).is_file()
 
 
+ICON = {"name": "서버 <테스트>", "svg": '<svg viewBox="0 0 8 8"><path d="M1 1H7V7H1Z"/></svg>',
+        "idempotency_key": "create-test-icon"}
+
+
+def test_icon_preview_approval_replay_and_post_selection(mcp_api):
+    c = mcp_api
+    token = oauth(c)[0]["access_token"]
+    proposal = value(call(c, token, "create_icon", ICON))
+    assert proposal["action"] == "icon.create" and proposal["state"] == "pending"
+    assert value(call(c, token, "list_icons"))["items"] == []
+    assert call(c, token, "create_icon", {**ICON, "name": "다른 이름"})["isError"]
+    preview = proposal["review_url"] + "/preview"
+    assert c.get(preview, headers={"Authorization": "Bearer " + token}).status_code == 403
+    login(c)
+    page = c.get(proposal["review_url"])
+    assert "서버 &lt;테스트&gt;" in page.text and "<svg" not in page.text
+    staged = c.get(preview)
+    assert staged.headers["content-type"] == "image/svg+xml"
+    assert "sandbox" in staged.headers["content-security-policy"]
+    assert "executed" in approve(c, proposal).text
+    assert c.get(preview).status_code == 404
+    c.cookies.clear()
+    replay = value(call(c, token, "create_icon", ICON))
+    assert replay["request_id"] == proposal["request_id"] and replay["state"] == "executed"
+    result = replay["result"]
+    listing = value(call(c, token, "list_icons"))
+    assert listing["untrusted_content"] and "builtin:server" in listing["builtins"]
+    item, = listing["items"]
+    assert value(call(c, token, "list_icons", {"offset": listing["next_offset"]}))["items"] == []
+    assert item["thumbnail_source"] == result["thumbnail_source"] == f"icon:{item['id']}"
+    assert "svg" not in item and "data" not in item and "usage_count" not in item
+    assert c.get(result["url"]).status_code == 404
+    post_args = {"post": {"title": "테스트", "content": "본문", "status": "published",
+                          "thumbnail_source": result["thumbnail_source"]}, "idempotency_key": "with-icon"}
+    pending = value(call(c, token, "create_post", post_args))
+    login(c)
+    assert result["url"] in c.get(pending["review_url"]).text
+    assert "executed" in approve(c, pending).text
+    c.cookies.clear()
+    assert c.get(result["url"]).content == staged.content
+    post_id = value(call(c, token, "create_post", post_args))["result"]["post_id"]
+    saved = value(call(c, token, "read_post", {"post_id": post_id}))["post"]
+    assert saved["thumbnail_source"] == result["thumbnail_source"] and saved["thumbnail"] == result["url"]
+
+
+def test_icon_scopes_validation_and_stale_post_proposals(mcp_api):
+    c = mcp_api
+    limited = oauth(c, ["blog:propose", "blog:read_private", "images:read"])[0]["access_token"]
+    assert call(c, limited, "list_icons")["isError"]
+    assert call(c, limited, "create_icon", ICON)["isError"]
+    token = oauth(c)[0]["access_token"]
+    invalid_svg = '<svg><path d="M1 1"/><script>invalid</script></svg>'
+    assert call(c, token, "create_icon", {**ICON, "svg": invalid_svg})["isError"]
+    proposal = value(call(c, token, "create_icon", ICON))
+    assert "executed" in approve(c, proposal).text
+    c.cookies.clear()
+    result = value(call(c, token, "get_change_request", {"request_id": proposal["request_id"]}))["result"]
+    source = result["thumbnail_source"]
+    args = {"post": {"title": "글", "content": "본문", "thumbnail_source": source},
+            "idempotency_key": "icon-dependent-post"}
+    assert call(c, limited, "create_post", args)["isError"]
+    pending = value(call(c, token, "create_post", args))
+    login(c)
+    route = f"/api/icons/{result['icon_id']}"
+    assert c.patch(route, json={"name": "수정됨"}).status_code == 200
+    assert "stale" in approve(c, pending).text
+    c.cookies.clear()
+    pending = value(call(c, token, "create_post", {**args, "idempotency_key": "another-post"}))
+    login(c)
+    assert c.delete(route).status_code == 204
+    assert "stale" in approve(c, pending).text
+
+
+def test_icon_integrity_checked_before_preview_and_execution(mcp_api):
+    c = mcp_api
+    token = oauth(c)[0]["access_token"]
+    p = value(call(c, token, "create_icon", ICON))
+
+    async def tamper():
+        async with c.sessions() as db:
+            await db.execute(update(MCPRequest).where(MCPRequest.id == p["request_id"]).values(blob=b"changed"))
+            await db.commit()
+
+    asyncio.run(tamper())
+    login(c)
+    assert c.get(p["review_url"] + "/preview").status_code == 409
+    assert approve(c, p).status_code == 409
+    assert c.get("/api/icons").json() == []
+
+
+def test_post_thumbnail_omission_reset_and_body_membership(mcp_api):
+    c = mcp_api
+    token = oauth(c)[0]["access_token"]
+
+    def edit(key, **fields):
+        post = {"title": "제목", "content": "본문", **fields}
+        p = propose(c, token, "update_post", post=post, idempotency_key=key)
+        assert "executed" in approve(c, p).text
+        c.cookies.clear()
+        return value(call(c, token, "read_post", {"post_id": 1}))["post"]["thumbnail_source"]
+
+    assert edit("post-icon", thumbnail_source="builtin:cat") == "builtin:cat"
+    assert edit("keep-icon") == "builtin:cat"
+    assert edit("reset-icon", thumbnail_source=None) is None
+    url = "https://example.com/picture.png"
+    source = "image:" + url
+    invalid = {"post": {"title": "글", "content": "본문", "thumbnail_source": source},
+               "idempotency_key": "absent-from-body"}
+    assert call(c, token, "create_post", invalid)["isError"]
+    assert edit("body-image", content=f'<img src="{url}">', thumbnail_source=source) == source
+    assert edit("omit-body-image") is None
+
+
+def test_mcp_replacement_and_deletion_follow_selected_image(mcp_api):
+    c = mcp_api
+    token = oauth(c)[0]["access_token"]
+    login(c)
+    url = "/uploads/images/1.png?size=s&mode=fit"
+    assert c.put("/api/posts/1", json={"content": f'<img src="{url}">', "thumbnail_source": "image:" + url}).status_code == 200
+    c.cookies.clear()
+    args = {"image_id": 1, "data_base64": png(), "filename": "replacement.png", "metadata": {},
+            "idempotency_key": "replace-icon-image"}
+    p = value(call(c, token, "replace_image", args))
+    new_url = f"/uploads/images/mcp-{p['request_id']}.png?size=s&mode=fit"
+    login(c)
+    escaped_url = new_url.replace("&", "&amp;")
+    assert "image:" + escaped_url in c.get(p["review_url"]).text
+    assert "executed" in approve(c, p).text
+    post = c.get("/api/posts/1").json()
+    assert escaped_url in post["content"] and post["thumbnail_source"] == "image:" + new_url
+    c.cookies.clear()
+    p = value(call(c, token, "delete_image", {"image_id": 1, "idempotency_key": "remove-icon-image"}))
+    assert "executed" in approve(c, p).text
+    assert c.get("/api/posts/1").json()["thumbnail_source"] is None
+
+
 def test_cookie_and_oauth_credentials_are_not_interchangeable(mcp_api):
     c = mcp_api
     tokens, _ = oauth(c)
@@ -403,7 +539,8 @@ def test_official_sdk_client_initializes_lists_and_reads(mcp_api):
                 async with ClientSession(read, write) as session:
                     await session.initialize()
                     tools = await session.list_tools()
-                    assert len(tools.tools) == 12
+                    assert len(tools.tools) == 14
+                    assert {"create_icon", "list_icons"} <= {tool.name for tool in tools.tools}
                     result = await session.call_tool("read_post", {"post_id": 1})
                     assert not result.isError
                     assert json.loads(result.content[0].text)["post"]["id"] == 1

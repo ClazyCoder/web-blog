@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import axios from 'axios';
 import { useAuth } from '../context/useAuth';
 import api from '../utils/api';
 import McpClients from '../components/McpClients';
+import IconLibrary from '../components/IconLibrary';
 import './admin.css';
 
 interface ImageItem { id: number; filename: string; original_filename: string; file_url: string; file_size: number; created_at: string; mcp_managed?: boolean }
@@ -12,17 +13,20 @@ interface Change { request_id: string; state: string; action: string; target_id:
 interface Connection { id: string; client_id: string; scopes: string[]; expires_at: number; csrf: string; status: 'token_issued' | 'awaiting_exchange' | 'incomplete' }
 interface Event { id: string; at: number; event: string; request_id: string | null; details: Record<string, unknown> }
 interface MCP { enabled: boolean; resource: string; oauth_mode: string; requests: Change[]; connections: Connection[]; events: Event[] }
-type Tab = 'requests' | 'connections' | 'images' | 'history';
+const tabs = [['requests', '승인 요청'], ['connections', '연결·권한'], ['images', '이미지'], ['icons', '아이콘'], ['history', '처리 이력']] as const;
 type Confirmation = { kind: 'images'; images: ImageItem[] } | { kind: 'cleanup' } | { kind: 'revoke'; connection: Connection };
 const stateLabel: Record<string, string> = { pending: '승인 대기', executed: '실행 완료', rejected: '거절', stale: '원본 변경', expired: '만료' };
-const actionLabel: Record<string, string> = { 'post.create': '글 작성', 'post.update': '글 수정', 'post.delete': '글 삭제', 'image.upload': '이미지 업로드', 'image.update': '이미지 정보 수정', 'image.replace': '이미지 교체', 'image.delete': '이미지 삭제' };
-const scopeLabel: Record<string, string> = { 'blog:read': '공개 글 읽기', 'blog:read_private': '비공개 글 읽기', 'blog:propose': '글 변경 제안', 'images:read': '공개 이미지 읽기', 'images:read_private': '비공개 이미지 읽기', 'images:propose': '이미지 변경 제안' };
+const actionLabel: Record<string, string> = { 'post.create': '글 작성', 'post.update': '글 수정', 'post.delete': '글 삭제', 'image.upload': '이미지 업로드', 'image.update': '이미지 정보 수정', 'image.replace': '이미지 교체', 'image.delete': '이미지 삭제', 'icon.create': '아이콘 등록' };
+const scopeLabel: Record<string, string> = { 'blog:read': '공개 글 읽기', 'blog:read_private': '비공개 글 읽기', 'blog:propose': '글 변경 제안', 'images:read': '공개 이미지 읽기', 'images:read_private': '비공개 이미지 및 아이콘 읽기', 'images:propose': '이미지 변경 및 아이콘 등록 제안' };
 const date = (value: number) => new Date(value * 1000).toLocaleString('ko-KR', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 
 export default function Admin() {
     const { isAuthenticated, isLoading: authLoading } = useAuth();
     const navigate = useNavigate();
-    const [tab, setTab] = useState<Tab>('requests');
+    const [search, setSearch] = useSearchParams();
+    const tab = tabs.find(([key]) => key === search.get('tab'))?.[0] ?? 'requests';
+    const setTab = (tab: typeof tabs[number][0]) => setSearch({ tab }, { replace: true });
+    const showIcons = tab === 'icons';
     const [mcp, setMcp] = useState<MCP | null>(null);
     const [registryRefreshVersion, setRegistryRefreshVersion] = useState(0);
     const [disabled, setDisabled] = useState(false);
@@ -60,7 +64,7 @@ export default function Admin() {
     }, [offset]);
 
     useEffect(() => { if (!authLoading && !isAuthenticated) navigate('/login?redirect=/admin'); }, [authLoading, isAuthenticated, navigate]);
-    useEffect(() => { if (isAuthenticated) void refresh(); }, [isAuthenticated, refresh]);
+    useEffect(() => { if (isAuthenticated && !showIcons) void refresh(); }, [isAuthenticated, refresh, showIcons]);
     useEffect(() => { if (confirmation) dialog.current?.showModal(); else dialog.current?.close(); }, [confirmation]);
 
     const execute = async () => {
@@ -94,14 +98,16 @@ export default function Admin() {
     const visible = mcp?.requests.filter(r => filter === 'all' || r.state === filter) ?? [];
     const pending = mcp?.requests.filter(r => r.state === 'pending').length ?? 0;
     return <div className="admin-hub">
-        <header className="admin-heading"><div><p className="admin-eyebrow">블로그 관리</p><h1>MCP 및 이미지 관리</h1><p>AI의 변경 제안을 검토하고 연결 권한과 이미지를 관리할 수 있습니다.</p></div><button onClick={() => { setError(''); void refresh(); }} disabled={loading || busy}>새로고침</button></header>
+        <header className="admin-heading"><div><h1>블로그 관리</h1><p>AI의 변경 제안을 검토하고 연결 권한, 이미지와 썸네일 아이콘을 관리합니다.</p></div>{!showIcons && <button onClick={() => { setError(''); void refresh(); }} disabled={loading || busy}>새로고침</button>}</header>
         <nav className="admin-tabs" aria-label="관리 영역">
-            {([['requests', '승인 요청'], ['connections', '연결·권한'], ['images', '이미지'], ['history', '처리 이력']] as const).map(([key, label]) => <button key={key} aria-current={tab === key ? 'page' : undefined} onClick={() => setTab(key)}>{label}{key === 'requests' && pending > 0 && <span className="admin-count">{pending}</span>}</button>)}
+            {tabs.map(([key, label]) => <button key={key} aria-current={tab === key ? 'page' : undefined} onClick={() => setTab(key)}>{label}{key === 'requests' && pending > 0 && <span className="admin-count">{pending}</span>}</button>)}
         </nav>
-        {error && <p role="alert" className="admin-alert">{error}</p>}
-        {message && <p role="status" className="admin-notice">{message}</p>}
-        {loading && <p role="status" className="admin-muted">최신 상태를 불러오는 중…</p>}
-        {disabled && tab !== 'images' && <section className="admin-empty"><h2>MCP가 비활성화되어 있습니다</h2><p>서버에서 공개 HTTPS 주소와 MCP 활성화를 설정한 뒤 다시 확인해 주세요. 클라이언트 사전 등록은 필요하지 않습니다. 이미지 관리는 사용할 수 있습니다.</p><button onClick={() => setTab('images')}>이미지 관리 열기</button></section>}
+        {showIcons ? <IconLibrary /> : <>
+            {error && <p role="alert" className="admin-alert">{error}</p>}
+            {message && <p role="status" className="admin-notice">{message}</p>}
+            {loading && <p role="status" className="admin-muted">최신 상태를 불러오는 중…</p>}
+            {disabled && tab !== 'images' && <section className="admin-empty"><h2>MCP가 비활성화되어 있습니다</h2><p>서버에서 공개 HTTPS 주소와 MCP 활성화를 설정한 뒤 다시 확인해 주세요. 이미지와 아이콘 관리는 계속 사용할 수 있습니다.</p><button onClick={() => setTab('images')}>이미지 관리 열기</button></section>}
+        </>}
         {tab === 'requests' && mcp && <section aria-label="승인 요청 목록">
             <div className="admin-toolbar"><div><h2>변경 승인 요청</h2><p>연결을 허용한 후에도 글과 이미지 변경은 건별로 승인해야 합니다.</p></div><label>표시 <select value={filter} onChange={e => setFilter(e.target.value)}><option value="pending">승인 대기</option><option value="all">전체 상태</option><option value="executed">실행 완료</option><option value="rejected">거절</option><option value="stale">원본 변경</option><option value="expired">만료</option></select></label></div>
             {visible.length === 0 ? <div className="admin-empty"><h3>표시할 요청이 없습니다</h3><p>AI가 제안한 변경 사항이 여기에 표시됩니다.</p></div> : <div className="admin-rows">{visible.map(r => <article key={r.request_id} className="admin-request"><div><span className={`admin-badge ${r.state === 'pending' ? 'pending' : ''}`}>{stateLabel[r.state] ?? r.state}</span><h3>{actionLabel[r.action] ?? r.action}{r.target_id ? ` · #${r.target_id}` : ''}</h3><p>{r.client_id} · {date(r.created_at)}</p>{r.state === 'pending' && <small>{date(r.expires_at)}까지 검토</small>}</div><a className="admin-button" href={`/api/mcp/review/${encodeURIComponent(r.request_id)}`}>{r.state === 'pending' ? '변경 검토' : '상세 보기'} <span aria-hidden="true">↗</span></a></article>)}</div>}

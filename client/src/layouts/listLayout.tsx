@@ -1,25 +1,9 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../context/useAuth';
 import useDebounce from '../hooks/useDebounce';
 import api from '../utils/api';
-import PostTags from '../components/PostTags';
-
-interface Post {
-    id: number;
-    title: string;
-    slug: string;
-    excerpt: string | null;
-    tags: string[];
-    category_slug: string | null;
-    status: string;
-    is_secret: boolean;
-    is_published: boolean;
-    view_count: number;
-    created_at: string;
-    updated_at: string;
-    published_at: string | null;
-}
+import ContentCard, { type PostSummary } from '../components/card';
 
 interface TagCount {
     tag: string;
@@ -64,6 +48,7 @@ const isTagCount = (item: unknown): item is TagCount => {
 
 const ListLayout: React.FC = () => {
     const navigate = useNavigate();
+    const location = useLocation();
     const { isAuthenticated, isLoading: authLoading } = useAuth();
     const [searchParams, setSearchParams] = useSearchParams();
 
@@ -79,7 +64,8 @@ const ListLayout: React.FC = () => {
         return pageParam ? Math.max(1, parseInt(pageParam, 10) || 1) : 1;
     });
 
-    const [posts, setPosts] = useState<Post[]>([]);
+    const [posts, setPosts] = useState<PostSummary[]>([]);
+    const visiblePosts = posts.filter(post => isAuthenticated || !post.is_secret);
     const [loading, setLoading] = useState(true);
     const [allTags, setAllTags] = useState<string[]>([]);
     const [tagCounts, setTagCounts] = useState<TagCount[]>([]);
@@ -311,7 +297,7 @@ const ListLayout: React.FC = () => {
         observer.observe(measureContainer);
 
         return () => observer.disconnect();
-    }, [isTagChipExpanded, recalculateCollapsedChipCount]);
+    }, [allTags.length, isTagChipExpanded, recalculateCollapsedChipCount]);
 
     useEffect(() => {
         if (optionItems.length === 0) {
@@ -358,7 +344,7 @@ const ListLayout: React.FC = () => {
                 console.error('게시글 로드 실패:', err);
             }
         } finally {
-            setLoading(false);
+            if (!signal?.aborted) setLoading(false);
         }
     }, [currentPage, debouncedSearch, debouncedSelectedTags, isAuthenticated, showSecretOnly]);
 
@@ -447,16 +433,6 @@ const ListLayout: React.FC = () => {
         navigate('/editor');
     };
 
-    // 날짜 포맷
-    const formatDate = (dateStr: string) => {
-        const date = new Date(dateStr);
-        return date.toLocaleDateString('ko-KR', {
-            year: 'numeric',
-            month: '2-digit',
-            day: '2-digit',
-        });
-    };
-
     // 페이지네이션 번호 생성
     const getPageNumbers = (): (number | '...')[] => {
         const pages: (number | '...')[] = [];
@@ -481,13 +457,13 @@ const ListLayout: React.FC = () => {
 
     return (
         <div className="min-h-screen bg-gray-50 dark:bg-gray-900">
-            <div className="max-w-5xl mx-auto px-4 py-8">
+            <div className="forest-wrap py-8">
                 {/* 헤더 */}
                 <div className="relative z-30 mb-8 animate-fade-in-up">
                     <div className="flex items-center justify-between mb-6">
                         <div>
-                            <h1 className="text-3xl font-bold text-gray-900 dark:text-white">
-                                모든 게시글
+                            <h1 className="pixel-heading">
+                                전체 글
                             </h1>
                             <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
                                 총 {totalPosts}개의 게시글
@@ -510,6 +486,9 @@ const ListLayout: React.FC = () => {
                     <div className="relative mb-4">
                         <input
                             type="text"
+                            id="board-search"
+                            aria-label="글 검색"
+                            autoFocus={location.state?.focusSearch === true}
                             value={searchTerm}
                             onChange={(e) => handleSearchChange(e.target.value)}
                             placeholder="검색어를 입력하세요..."
@@ -756,7 +735,7 @@ const ListLayout: React.FC = () => {
                 </div>
 
                 {/* 게시글 목록 — 카드 스타일 */}
-                <div className="relative z-0 space-y-3">
+                <div className="relative z-0 border-t border-gray-200 dark:border-gray-700">
                     {loading ? (
                         // 스켈레톤 로딩
                         [...Array(5)].map((_, i) => (
@@ -773,7 +752,7 @@ const ListLayout: React.FC = () => {
                                 </div>
                             </div>
                         ))
-                    ) : posts.length === 0 ? (
+                    ) : visiblePosts.length === 0 ? (
                         <div className="py-16 text-center animate-fade-in">
                             <div className="inline-flex items-center justify-center w-16 h-16 rounded-full bg-gray-100 dark:bg-gray-800 mb-4">
                                 <svg className="w-8 h-8 text-gray-400 dark:text-gray-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -784,70 +763,12 @@ const ListLayout: React.FC = () => {
                             <p className="text-sm mt-1 text-gray-500 dark:text-gray-400">다른 검색어나 태그를 시도해보세요</p>
                         </div>
                     ) : (
-                        posts.map((post, index) => (
-                            <article
-                                key={post.id}
-                                className={`group relative bg-white dark:bg-gray-800 rounded-xl p-5 shadow-sm border transition-all duration-200 hover:shadow-md hover:-translate-y-0.5 animate-fade-in-up ${post.is_secret
-                                    ? 'border-amber-200/80 dark:border-amber-800/60 hover:border-amber-300 dark:hover:border-amber-700'
-                                    : 'border-gray-100 dark:border-gray-700/50 hover:border-emerald-200 dark:hover:border-emerald-800'
-                                    }`}
-                                style={{ animationDelay: `${index * 50}ms` }}
-                            >
-                                <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
-                                    <div className="flex-1 min-w-0">
-                                        <div className="flex items-center gap-2">
-                                            <h3 className={`font-semibold text-gray-900 dark:text-white transition-colors line-clamp-3 sm:line-clamp-2 [word-break:keep-all] wrap-anywhere text-lg leading-7 ${post.is_secret
-                                                ? 'group-hover:text-amber-600 dark:group-hover:text-amber-400'
-                                                : 'group-hover:text-emerald-600 dark:group-hover:text-emerald-400'
-                                                }`}>
-                                                <Link to={`/board/${post.id}`} className="post-card-link">
-                                                    {post.title}
-                                                </Link>
-                                            </h3>
-                                            {post.is_secret && (
-                                                <span className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium bg-amber-50 dark:bg-amber-900/30 text-amber-700 dark:text-amber-300 shrink-0">
-                                                    <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M16.5 10.5V6.75a4.5 4.5 0 10-9 0v3.75m-.75 0h10.5A1.5 1.5 0 0118.75 12v6.75a1.5 1.5 0 01-1.5 1.5H6.75a1.5 1.5 0 01-1.5-1.5V12a1.5 1.5 0 011.5-1.5z" />
-                                                    </svg>
-                                                    비밀글
-                                                </span>
-                                            )}
-                                        </div>
-
-                                        {post.excerpt && (
-                                            <p className="mt-2 text-sm leading-6 text-gray-600 dark:text-gray-300 line-clamp-2 wrap-anywhere">
-                                                {post.excerpt}
-                                            </p>
-                                        )}
-
-                                        {/* 태그 */}
-                                        <div className="flex flex-wrap items-center gap-2 mt-2">
-                                            {post.is_secret && (
-                                                <span className="text-xs px-2.5 py-0.5 bg-amber-50 dark:bg-amber-900/30 text-amber-700 dark:text-amber-300 rounded-full font-medium">
-                                                    🔒 비밀
-                                                </span>
-                                            )}
-                                            <PostTags tags={post.tags} onSelect={tag => {
-                                                setSearchTerm('');
-                                                setSelectedTags([tag]);
-                                                setCurrentPage(1);
-                                            }} />
-                                        </div>
-                                    </div>
-
-                                    {/* 날짜 + 조회수 */}
-                                    <div className="flex items-center gap-3 sm:flex-col sm:items-end sm:gap-1 shrink-0 text-[13px] text-gray-600 dark:text-gray-300">
-                                        <span>{formatDate(post.created_at)}</span>
-                                        <span className="flex items-center gap-1">
-                                            <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
-                                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
-                                            </svg>
-                                            조회 {post.view_count}
-                                        </span>
-                                    </div>
-                                </div>
-                            </article>
+                        visiblePosts.map(post => (
+                            <ContentCard key={post.id} post={post} onSelectTag={tag => {
+                                setSearchTerm('');
+                                setSelectedTags([tag]);
+                                setCurrentPage(1);
+                            }} />
                         ))
                     )}
                 </div>

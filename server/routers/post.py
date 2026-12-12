@@ -6,12 +6,9 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import cast, desc, func, or_, select, String
 from sqlalchemy.orm import selectinload
-from typing import Optional, List
+from typing import Optional
 import logging
 import re
-import os
-from html.parser import HTMLParser
-from urllib.parse import urlsplit, unquote
 from collections import Counter
 from datetime import datetime
 from db.session import get_db
@@ -20,6 +17,9 @@ from models.post import Post
 from models.image import Image
 from auth import get_current_user, get_current_user_optional
 from schemas.post import PostCreate, PostUpdate, PostResponse, PaginatedPostResponse
+from services.post_visuals import (
+    extract_image_urls, extract_storage_keys_from_urls, resolve_thumbnail_source,
+)
 from rate_limit import limiter, get_client_ip
 
 logger = logging.getLogger(__name__)
@@ -30,39 +30,6 @@ router = APIRouter(
 
 
 # ==================== 헬퍼 함수 ====================
-
-def extract_image_urls(content: str) -> List[str]:
-    """마크다운 본문에서 모든 이미지 URL 추출"""
-    if not content:
-        return []
-    urls = re.findall(r'!\[.*?\]\(\s*<?([^\s>]+?)>?(?:\s+["\'][^\n]*?["\'])?\s*\)', content)
-
-    class InlineImages(HTMLParser):
-        def handle_starttag(self, tag, attrs):
-            if tag == "img":
-                src = dict(attrs).get("src")
-                if src:
-                    urls.append(src)
-
-    InlineImages().feed(content)
-    return urls
-
-
-def extract_storage_keys_from_urls(urls: List[str]) -> List[str]:
-    """이미지 URL에서 storage_key 추출 (예: .../uploads/images/xxx.jpg → images/xxx.jpg)"""
-    keys = []
-    for url in urls:
-        parsed = urlsplit(url)
-        allowed_hosts = {urlsplit(base).netloc for base in (
-            os.getenv("SITE_URL", ""), os.getenv("BASE_URL", "http://localhost:8000"),
-        ) if base}
-        if parsed.netloc and parsed.netloc not in allowed_hosts:
-            continue
-        match = re.fullmatch(r'/uploads/(images/[A-Za-z0-9_.-]+)', unquote(parsed.path))
-        if match:
-            keys.append(match.group(1))
-    return keys
-
 
 async def link_images_to_post(post_id: int, content: str, db: AsyncSession):
     """
@@ -208,34 +175,14 @@ async def create_post(
         
         # 본문 이미지와 Image 레코드 연결
         await link_images_to_post(new_post.id, new_post.content, db)
-        
-        await db.commit()
-
-        
-        # 연결된 첫 번째 이미지의 URL을 썸네일로 사용
-        thumbnail_url = None
-        urls = extract_image_urls(new_post.content)
-        if urls:
-            thumbnail_url = urls[0]
-        
-        return PostResponse(
-            id=new_post.id,
-            title=new_post.title,
-            content=new_post.content,
-            slug=new_post.slug,
-            excerpt=new_post.excerpt,
-            tags=new_post.tags or [],
-            category_slug=new_post.category_slug,
-            status=new_post.status,
-            is_secret=new_post.is_secret,
-            is_published=new_post.status == "published",
-            view_count=0,
-            thumbnail=thumbnail_url,
-            created_at=now.isoformat(),
-            updated_at=now.isoformat(),
-            published_at=now.isoformat() if new_post.published_at else None,
-            deleted_at=None,
+        new_post.thumbnail_source = await resolve_thumbnail_source(
+            db, post_data.thumbnail_source, new_post.content, post_id=new_post.id, require_linked=True,
         )
+        await db.flush()
+        await db.refresh(new_post, attribute_names=["images", "updated_at"])
+        response = PostResponse(**new_post.to_dict())
+        await db.commit()
+        return response
         
     except HTTPException:
         await db.rollback()
@@ -519,6 +466,11 @@ async def update_post(
         # 본문이 변경되면 이미지 연결 업데이트
         if 'content' in update_data:
             await link_images_to_post(post.id, post.content, db)
+        if 'content' in update_data or 'thumbnail_source' in update_data:
+            post.thumbnail_source = await resolve_thumbnail_source(
+                db, post.thumbnail_source, post.content,
+                implicit='thumbnail_source' not in update_data, post_id=post.id, require_linked=True,
+            )
         
         await db.commit()
         await db.refresh(post)  # 모든 scalar 속성 refresh

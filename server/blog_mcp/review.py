@@ -6,6 +6,7 @@ proposal (including text claiming approval) is considered authorization.
 import difflib
 import hashlib
 import hmac
+import os
 import time
 from pathlib import Path
 from urllib.parse import parse_qs
@@ -20,6 +21,7 @@ from rate_limit import limiter
 from . import service
 
 templates = Jinja2Templates(directory=str(Path(__file__).with_name("templates")))
+templates.env.globals["site_name"] = os.getenv("SITE_NAME", "YSG Blog")
 
 
 async def browser_session(request):
@@ -63,11 +65,15 @@ def build_router(settings):
         except HTTPException as exc:
             if exc.status_code != 401:
                 raise
-            return secure(HTMLResponse('<!doctype html><html lang="ko"><meta name="viewport" content="width=device-width,initial-scale=1"><title>로그인 필요</title><p>블로그에 관리자 계정으로 로그인한 뒤 이 승인 링크를 다시 열어 주세요.</p><a href="/login">블로그 로그인</a></html>', status_code=401))
+            return secure(templates.TemplateResponse(request=request, name="login.html", status_code=401))
         req = await service.get_request(db, request_id)
-        before = service.canonical(req.snapshot)
-        after = service.canonical(req.payload)
+        before = service.canonical({k: v for k, v in req.snapshot.items() if k != "resolved_thumbnail"})
+        after = req.payload
         post_before = req.snapshot.get("post")
+        if req.action in ("post.create", "post.update"):
+            after = service.post_fields(req)
+        elif req.action in ("image.replace", "image.delete") and post_before:
+            after = {**after, "thumbnail_source": service.attachment_thumbnail(req)}
         old_content = post_before.get("content", "") if post_before else ""
         if req.action == "post.delete":
             new_content = "[이 글을 소프트 삭제 — 이미지 연결과 파일은 보존]"
@@ -80,7 +86,8 @@ def build_router(settings):
                                              fromfile="변경 전", tofile="변경 후", lineterm=""))
         state = service.request_status(req, settings.origin)["state"]
         return secure(templates.TemplateResponse(request=request, name="review.html", context={
-            "req": req, "state": state, "before": before, "after": after, "diff": diff,
+            "req": req, "state": state, "before": before, "after": service.canonical(after), "diff": diff,
+            "fields": after,
             "csrf": csrf(req, session, min(int(time.time()) + 600, req.expires_at)),
         }))
 
@@ -89,9 +96,13 @@ def build_router(settings):
     async def preview(request: Request, request_id: str, db=Depends(get_db)):
         await browser_session(request)
         req = await service.get_request(db, request_id)
-        if req.blob is None or req.expires_at <= time.time():
+        if req.state != "pending" or req.blob is None or req.expires_at <= time.time():
             raise HTTPException(404, "Preview unavailable")
-        return secure(Response(req.blob, media_type="image/png"))
+        service.verify_integrity(req)
+        mime = "image/svg+xml" if req.action == "icon.create" else "image/png"
+        response = secure(Response(req.blob, media_type=mime))
+        response.headers["Content-Security-Policy"] = "default-src 'none'; sandbox; frame-ancestors 'none'"
+        return response
 
     @router.post("/review/{request_id}")
     @limiter.limit("5/minute")

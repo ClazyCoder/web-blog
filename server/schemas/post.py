@@ -2,10 +2,14 @@
 게시글 Pydantic 스키마
 """
 
-from typing import Optional, List
+from typing import Annotated, Optional, List
+import re
 
 import nh3
-from pydantic import BaseModel, Field, field_validator
+from pydantic import AfterValidator, BaseModel, Field, field_validator
+from services.post_visuals import validate_thumbnail_source
+
+ThumbnailSource = Annotated[str, Field(max_length=2054), AfterValidator(validate_thumbnail_source)]
 
 
 # Allowlist: only formatting tags meaningful in blog markdown.
@@ -29,6 +33,13 @@ def sanitize_html_input(value: str) -> str:
         return value
     if "<" not in value:
         return value
+    # Preserve angle-bracketed destinations in inline images and reference
+    # definitions before nh3 can interpret the URL as an HTML tag.
+    value = re.sub(
+        r"(!\[[^\]\n]*\]\(\s*|\[[^\]\n]{1,999}\]:[ \t]*(?:\r?\n[ \t]*)?)"
+        r"""<((?:https?://|/uploads/images/)[^\s<>"'\\]+)>""",
+        r"\1\2", value,
+    )
     return nh3.clean(value, tags=_ALLOWED_TAGS, attributes=_ALLOWED_ATTRS, link_rel=None)
 
 
@@ -41,6 +52,7 @@ class PostCreate(BaseModel):
     tags: List[str] = Field(default_factory=list, description="태그 배열")
     status: str = Field("draft", description="게시 상태: draft, published")
     is_secret: bool = Field(False, description="비밀글 여부")
+    thumbnail_source: ThumbnailSource | None = None
     
     @field_validator('title', 'content', 'excerpt')
     @classmethod
@@ -83,6 +95,7 @@ class PostUpdate(BaseModel):
     tags: Optional[List[str]] = None
     status: Optional[str] = None
     is_secret: Optional[bool] = None
+    thumbnail_source: ThumbnailSource | None = None
     
     @field_validator('title', 'content', 'excerpt')
     @classmethod
@@ -148,7 +161,8 @@ class PostResponse(BaseModel):
     is_secret: bool = False
     is_published: bool  # 편의성 property
     view_count: int
-    thumbnail: Optional[str] = None  # 첫 번째 이미지 URL (썸네일)
+    thumbnail: Optional[str] = None
+    thumbnail_source: Optional[str] = None
     images: List[ImageResponse] = []  # 연결된 이미지 목록 (상세 조회 시)
     created_at: str
     updated_at: str

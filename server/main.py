@@ -20,7 +20,7 @@ import uvicorn
 load_dotenv()
 
 # 라우터 임포트
-from routers import image, auth as auth_router, post, og
+from routers import image, icons, auth as auth_router, post, og
 import auth
 
 # 서비스 임포트
@@ -96,7 +96,7 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=list(app.state.allowed_origins),
     allow_credentials=True,
-    allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["Content-Type", "Authorization", "X-Requested-With"],
 )
 
@@ -106,6 +106,7 @@ app.middleware("http")(security_headers_and_origin)
 app.include_router(auth_router.router)
 app.include_router(image.router)
 app.include_router(image.files_router)
+app.include_router(icons.router)
 app.include_router(post.router)
 app.include_router(og.router)
 

@@ -52,6 +52,22 @@ python main.py
 | `DELETE` | `/api/posts/{post_id}` | 삭제(인증 필요) |
 | `POST` | `/api/posts/{post_id}/view` | 조회수 증가 |
 
+### 글 썸네일과 아이콘
+
+글의 `thumbnail_source`는 자동 선택(`null`), 기본 아이콘(`builtin:cat`), 등록 아이콘(`icon:7`), 본문 이미지(`image:/uploads/images/example.gif`)를 지원합니다. 글 수정 시 필드를 생략하면 유효한 기존 선택을 유지합니다. 목록의 `thumbnail` 값은 표시할 이미지 URL이며 기본 아이콘은 클라이언트에서 렌더링합니다.
+
+| Method | Path | 설명 |
+|---|---|---|
+| `GET` | `/api/icons` | 등록 아이콘 및 사용 글 수 조회 |
+| `POST` | `/api/icons` | 폼 필드 `name`과 `file`로 등록 |
+| `PATCH` | `/api/icons/{id}` | JSON 필드 `name`으로 이름 변경 |
+| `DELETE` | `/api/icons/{id}` | 미사용 아이콘 삭제. 초안을 포함해 사용 중이면 409 반환 |
+| `GET`, `HEAD` | `/api/icons/{id}/file` | 이미지 응답. 공개 글에서 사용하는 파일만 비로그인 조회 가능 |
+
+아이콘 관리는 인증이 필요합니다. SVG는 128 KiB 이하의 그룹과 기본 도형만 허용합니다. PNG, JPEG, WebP, GIF는 최대 2048×2048이며 업로드 및 변환 결과 각각 2 MiB 이하로 제한합니다. 애니메이션은 GIF만 지원하며 120프레임, 전체 프레임 합계 1,600만 픽셀 이하여야 합니다. 본문 이미지에는 별도의 기존 제한을 적용합니다.
+
+`uv run alembic upgrade head`로 `982bf9107dce`를 적용합니다. Docker 서버는 시작 시 마이그레이션을 실행합니다. 아이콘 파일은 DB의 `icons` 테이블에 저장되므로 백업에 포함해야 합니다.
+
 ### Images
 
 | Method | Path | 설명 |

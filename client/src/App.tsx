@@ -1,23 +1,30 @@
-import React from 'react';
+import React, { lazy, Suspense } from 'react';
 import { Route, Routes, useNavigate } from "react-router-dom";
-import * as CustomRoutes from "./routes";
+import Home from './routes/home';
+import BoardList from './routes/boardList';
+import Login from './routes/login';
+import Unauthorized from './routes/unauthorized';
+
+const PageRoute = lazy(() => import('./routes/pageRoute'));
+const Editor = lazy(() => import('./routes/editor'));
+const Admin = lazy(() => import('./routes/admin'));
 
 const App: React.FC = () => {
     return (
         <main className="flex-1">
-            <Routes>
-                <Route path="/" element={<CustomRoutes.Home />} />
-                <Route path="/board" element={<CustomRoutes.BoardList />} />
-                <Route path="/board/:id" element={<CustomRoutes.PageRoute />} />
-                <Route path="/editor" element={<CustomRoutes.Editor />} />
-                <Route path="/editor/:id" element={<CustomRoutes.Editor />} />
-                <Route path="/login" element={<CustomRoutes.Login />} />
-                <Route path="/unauthorized" element={<CustomRoutes.Unauthorized />} />
-                <Route path="/admin" element={<CustomRoutes.Admin />} />
-
-                {/* 404 페이지 */}
-                <Route path="*" element={<NotFound />} />
-            </Routes>
+            <Suspense fallback={<p className="feed-notice" role="status">불러오는 중…</p>}>
+                <Routes>
+                    <Route path="/" element={<Home />} />
+                    <Route path="/board" element={<BoardList />} />
+                    <Route path="/board/:id" element={<PageRoute />} />
+                    <Route path="/editor" element={<Editor />} />
+                    <Route path="/editor/:id" element={<Editor />} />
+                    <Route path="/login" element={<Login />} />
+                    <Route path="/unauthorized" element={<Unauthorized />} />
+                    <Route path="/admin" element={<Admin />} />
+                    <Route path="*" element={<NotFound />} />
+                </Routes>
+            </Suspense>
         </main>
     );
 };
