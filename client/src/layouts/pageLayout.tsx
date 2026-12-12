@@ -1,24 +1,16 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import axios from 'axios';
 import { Link, useParams, useNavigate, useLocation } from 'react-router-dom';
-import ReactMarkdown from 'react-markdown';
-import remarkGfm from 'remark-gfm';
-import remarkMath from 'remark-math';
-import rehypeKatex from 'rehype-katex';
-import 'katex/dist/katex.min.css';
-import rehypeHighlight from 'rehype-highlight';
-import rehypeRaw from 'rehype-raw';
-import rehypeSanitize, { defaultSchema } from 'rehype-sanitize';
-import 'highlight.js/styles/github-dark-dimmed.css';
 import { useAuth } from '../context/useAuth';
+import { useArticleReading } from '../hooks/useArticleReading';
 import api from '../utils/api';
-import { parseMarkdownHeadings, extractTextFromChildren, resolveHeadingId } from '../utils/tocParser';
-import type { TocItem } from '../utils/tocParser';
+import { parseMarkdownHeadings } from '../utils/tocParser';
 import TableOfContents from '../components/TableOfContents';
-import MarkdownCodeBlock from '../components/MarkdownCodeBlock';
-import MarkdownCode from '../components/MarkdownCode';
+import ReadingTrail from '../components/ReadingTrail';
+import PostMarkdownContent from '../components/PostMarkdownContent';
 import PostTags from '../components/PostTags';
 import RelatedPosts from '../components/RelatedPosts';
+import './article.css';
 
 interface PostData {
     id: number;
@@ -36,140 +28,6 @@ interface PostData {
     published_at: string | null;
 }
 
-interface PostMarkdownContentProps {
-    content: string;
-    headings: TocItem[];
-}
-
-const PostMarkdownContent = React.memo<PostMarkdownContentProps>(({ content, headings }) => {
-    return (
-        <div className="max-w-none markdown-content article-prose">
-            <ReactMarkdown
-                remarkPlugins={[remarkMath, remarkGfm]}
-                rehypePlugins={[rehypeRaw, [rehypeSanitize, {
-                    ...defaultSchema,
-                    tagNames: [...(defaultSchema.tagNames || []), 'br', 'hr', 'sub', 'sup', 'mark', 'abbr', 'details', 'summary'],
-                    attributes: {
-                        ...defaultSchema.attributes,
-                        /* 기본 스키마는 code.className을 /^language-.$/만 허용해 language-mermaid 등이 삭제됨 → Mermaid 분기 실패 */
-                        code: [['className', /^language-/, /^hljs$/]],
-                        '*': [...(defaultSchema.attributes?.['*'] || []), 'className', 'class', 'id'],
-                    },
-                }], rehypeKatex, [rehypeHighlight, { plainText: ['mermaid'] }]]}
-                components={{
-                    h1: ({ children, node }) => {
-                        const text = extractTextFromChildren(children);
-                        const headingId = resolveHeadingId(text, 1, headings, node?.position?.start.line);
-                        return (
-                            <h1 id={headingId} className="text-2xl sm:text-3xl font-bold mb-4 mt-8 text-gray-900 dark:text-gray-100 scroll-mt-20">
-                                {children}
-                            </h1>
-                        );
-                    },
-                    h2: ({ children, node }) => {
-                        const text = extractTextFromChildren(children);
-                        const headingId = resolveHeadingId(text, 2, headings, node?.position?.start.line);
-                        return (
-                            <h2 id={headingId} className="text-xl sm:text-2xl font-bold mb-3 mt-6 text-gray-900 dark:text-gray-100 scroll-mt-20">
-                                {children}
-                            </h2>
-                        );
-                    },
-                    h3: ({ children, node }) => {
-                        const text = extractTextFromChildren(children);
-                        const headingId = resolveHeadingId(text, 3, headings, node?.position?.start.line);
-                        return (
-                            <h3 id={headingId} className="text-lg sm:text-xl font-bold mb-2 mt-4 text-gray-900 dark:text-gray-100 scroll-mt-20">
-                                {children}
-                            </h3>
-                        );
-                    },
-                    p: ({ children }) => (
-                        <p className="mb-4 leading-7 text-gray-800 dark:text-gray-300 wrap-break-word">
-                            {children}
-                        </p>
-                    ),
-                    a: ({ href, children }) => {
-                        const isSafeUrl = href &&
-                            !href.toLowerCase().startsWith('javascript:') &&
-                            !href.toLowerCase().startsWith('data:') &&
-                            !href.toLowerCase().startsWith('vbscript:');
-
-                        return (
-                            <a
-                                href={isSafeUrl ? href : '#'}
-                                className="text-emerald-600 dark:text-emerald-400 hover:underline no-underline"
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                onClick={!isSafeUrl ? (e) => e.preventDefault() : undefined}
-                            >
-                                {children}
-                            </a>
-                        );
-                    },
-                    strong: ({ children }) => (
-                        <strong className="font-semibold text-gray-900 dark:text-gray-100">
-                            {children}
-                        </strong>
-                    ),
-                    code: MarkdownCode,
-                    pre: ({ children }) => (
-                        <MarkdownCodeBlock>{children}</MarkdownCodeBlock>
-                    ),
-                    blockquote: ({ children }) => (
-                        <blockquote className="border-l-4 border-gray-300 dark:border-gray-600 pl-4 italic text-gray-700 dark:text-gray-400 my-4">
-                            {children}
-                        </blockquote>
-                    ),
-                    ul: ({ children }) => (
-                        <ul className="list-disc pl-6 mb-4 text-gray-800 dark:text-gray-300">
-                            {children}
-                        </ul>
-                    ),
-                    ol: ({ children }) => (
-                        <ol className="list-decimal pl-6 mb-4 text-gray-800 dark:text-gray-300">
-                            {children}
-                        </ol>
-                    ),
-                    li: ({ children }) => (
-                        <li className="mb-2">{children}</li>
-                    ),
-                    table: ({ children }) => (
-                        <div className="overflow-x-auto my-4">
-                            <table className="min-w-full border-collapse border border-gray-300 dark:border-gray-600">
-                                {children}
-                            </table>
-                        </div>
-                    ),
-                    th: ({ children }) => (
-                        <th className="border border-gray-300 dark:border-gray-600 px-4 py-2 bg-gray-100 dark:bg-gray-800 text-gray-900 dark:text-gray-100 font-semibold text-left">
-                            {children}
-                        </th>
-                    ),
-                    td: ({ children }) => (
-                        <td className="border border-gray-300 dark:border-gray-600 px-4 py-2 text-gray-800 dark:text-gray-300">
-                            {children}
-                        </td>
-                    ),
-                    hr: () => (
-                        <hr className="my-8 border-gray-300 dark:border-gray-700" />
-                    ),
-                    img: ({ src, alt }) => (
-                        <img
-                            src={src}
-                            alt={alt}
-                            loading="lazy"
-                            className="rounded-lg shadow-lg my-4 max-w-full h-auto animate-fade-in"
-                        />
-                    ),
-                }}
-            >
-                {content}
-            </ReactMarkdown>
-        </div>
-    );
-});
-
 const PageLayout: React.FC = () => {
     const { id } = useParams<{ id: string }>();
     const navigate = useNavigate();
@@ -184,9 +42,7 @@ const PageLayout: React.FC = () => {
     const initialHashRef = useRef(location.hash);
 
     // TOC 상태
-    const [activeHeadingId, setActiveHeadingId] = useState<string>('');
     const [isMobileTocOpen, setIsMobileTocOpen] = useState(false);
-    const lastTocNavigatedHashRef = useRef<string>('');
     const tocButtonRef = useRef<HTMLButtonElement>(null);
     const tocPanelRef = useRef<HTMLDivElement>(null);
 
@@ -195,7 +51,7 @@ const PageLayout: React.FC = () => {
         const previousOverflow = document.body.style.overflow;
         document.body.style.overflow = 'hidden';
         tocPanelRef.current?.focus();
-        const desktop = window.matchMedia('(min-width: 1280px)');
+        const desktop = window.matchMedia('(min-width: 70rem)');
         const closeOnDesktop = () => {
             if (desktop.matches) setIsMobileTocOpen(false);
         };
@@ -285,94 +141,42 @@ const PageLayout: React.FC = () => {
         return parseMarkdownHeadings(pageData.content);
     }, [pageData?.content]);
 
-    // 스크롤 위치 기준으로 활성 헤딩을 계산해 TOC 하이라이트를 동기화
-    const updateActiveHeadingByScroll = useCallback(() => {
-        if (headings.length === 0) return;
+    const { articleRef, activeHeadingId, setActiveHeadingId, progress } =
+        useArticleReading(headings, Boolean(pageData && !loading && !error));
 
-        const anchorOffset = 96;
-        let nearestPastId = '';
-        let nearestFutureId = '';
-        let nearestFutureTop = Number.POSITIVE_INFINITY;
-
-        headings.forEach((heading) => {
-            const el = document.getElementById(heading.id);
-            if (!el) return;
-
-            const top = el.getBoundingClientRect().top - anchorOffset;
-
-            if (top <= 0) {
-                nearestPastId = heading.id;
-                return;
-            }
-
-            if (top < nearestFutureTop) {
-                nearestFutureTop = top;
-                nearestFutureId = heading.id;
-            }
-        });
-
-        const nextActiveId = nearestPastId || nearestFutureId;
-        if (!nextActiveId) return;
-
-        setActiveHeadingId((prev) => (prev === nextActiveId ? prev : nextActiveId));
-    }, [headings]);
-
-    useEffect(() => {
-        if (headings.length === 0) return;
-
-        let rafId = 0;
-        let ticking = false;
-
-        const syncActiveHeading = () => {
-            if (ticking) return;
-            ticking = true;
-            rafId = window.requestAnimationFrame(() => {
-                updateActiveHeadingByScroll();
-                ticking = false;
-            });
-        };
-
-        // 초기 진입 시에도 현재 스크롤 위치와 TOC를 맞춘다.
-        syncActiveHeading();
-        window.addEventListener('scroll', syncActiveHeading, { passive: true });
-        window.addEventListener('resize', syncActiveHeading);
-
-        return () => {
-            window.removeEventListener('scroll', syncActiveHeading);
-            window.removeEventListener('resize', syncActiveHeading);
-            window.cancelAnimationFrame(rafId);
-        };
-    }, [headings, updateActiveHeadingByScroll]);
-
-    const scrollToHeadingByHash = useCallback((hash: string) => {
-        let decodedHash = hash;
-        try { decodedHash = decodeURIComponent(hash); } catch { /* Retain malformed hashes as text. */ }
-        const el = document.getElementById(decodedHash);
-        if (!el) return false;
-
-        const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-        const y = el.getBoundingClientRect().top + window.scrollY - 80;
-        window.scrollTo({ top: y, behavior: prefersReducedMotion ? 'auto' : 'smooth' });
-        setActiveHeadingId(decodedHash);
-        return true;
-    }, []);
-
-    // 해시 기반 진입/이동 동기화
-    useEffect(() => {
-        let hash = location.hash.slice(1);
-        try { hash = decodeURIComponent(hash); } catch { /* Retain malformed hashes as text. */ }
-        if (!hash || headings.length === 0) return;
-
-        // TOC 클릭 직후의 동일 해시 변경은 이미 TableOfContents에서 스크롤했으므로 중복 스크롤 방지
-        if (lastTocNavigatedHashRef.current === hash) {
-            lastTocNavigatedHashRef.current = '';
-            setActiveHeadingId(hash);
-            return;
+    const scrollToHeading = useCallback((id: string) => {
+        const target = document.getElementById(id);
+        if (!target || !articleRef.current?.contains(target)) return;
+        const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        target.focus({ preventScroll: true });
+        target.scrollIntoView({ block: 'start', behavior: reduced ? 'instant' : 'smooth' });
+        setActiveHeadingId(id);
+        if (!reduced && target.matches('h1, h2, h3')) {
+            target.animate([{ color: 'var(--forest-accent)' }, { color: 'var(--forest-text)' }],
+                { duration: 850, delay: 200, easing: 'ease-out' });
         }
+    }, [articleRef, setActiveHeadingId]);
 
-        // 브라우저 뒤/앞 이동, 직접 URL 해시 진입 케이스 처리
-        scrollToHeadingByHash(hash);
-    }, [location.hash, headings, scrollToHeadingByHash]);
+    // Wait until the mobile drawer has released the body scroll lock.
+    useEffect(() => {
+        if (loading || !pageData || !location.hash) return;
+        let hash = location.hash.slice(1);
+        try { hash = decodeURIComponent(hash); } catch { /* Keep malformed hashes as text. */ }
+        const frame = requestAnimationFrame(() => scrollToHeading(hash));
+        return () => cancelAnimationFrame(frame);
+    }, [location.hash, location.key, loading, pageData, scrollToHeading]);
+
+    const handleTocItemClick = useCallback((headingId: string) => {
+        setIsMobileTocOpen(false);
+        navigate({ hash: encodeURIComponent(headingId) }, { replace: true, preventScrollReset: true });
+    }, [navigate]);
+
+    const handleTopClick = useCallback(() => {
+        setIsMobileTocOpen(false);
+        navigate({ hash: '' }, { replace: true, preventScrollReset: true });
+        const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        requestAnimationFrame(() => window.scrollTo({ top: 0, behavior: reduced ? 'instant' : 'smooth' }));
+    }, [navigate]);
 
     const handleEdit = () => {
         if (pageData) {
@@ -406,57 +210,21 @@ const PageLayout: React.FC = () => {
         });
     };
 
-    const handleTocItemClick = useCallback((headingId: string) => {
-        lastTocNavigatedHashRef.current = headingId;
-        setActiveHeadingId(headingId);
-        setIsMobileTocOpen(false);
-        navigate(`${location.pathname}#${encodeURIComponent(headingId)}`, { replace: true, preventScrollReset: true });
-        // Wait until the drawer has unmounted and released the body scroll lock.
-        window.requestAnimationFrame(() => scrollToHeadingByHash(headingId));
-    }, [navigate, location.pathname, scrollToHeadingByHash]);
-
     // 사이트 이름 (환경변수 또는 기본값)
     const siteName = import.meta.env.VITE_SITE_NAME || 'YSG Blog';
 
     if (loading) {
         return (
-            <div className="min-h-screen bg-gray-50 dark:bg-gray-900 transition-colors">
-                <div className="max-w-7xl mx-auto px-4 py-6 sm:py-8 xl:flex xl:gap-8">
-                    <div className="flex-1 min-w-0 max-w-4xl mx-auto xl:mx-0">
-                        {/* 제목 스켈레톤 */}
-                        <div className="mb-6 sm:mb-8">
-                            <div className="h-9 skeleton-shimmer rounded-lg w-3/4 mb-4" />
-                            <div className="flex gap-4 mb-4">
-                                <div className="h-4 skeleton-shimmer rounded w-24" />
-                                <div className="h-4 skeleton-shimmer rounded w-16" />
-                            </div>
-                            <div className="flex gap-2">
-                                <div className="h-6 skeleton-shimmer rounded-full w-16" />
-                                <div className="h-6 skeleton-shimmer rounded-full w-20" />
-                            </div>
-                        </div>
-                        {/* 본문 스켈레톤 */}
-                        <div className="space-y-4">
-                            <div className="h-4 skeleton-shimmer rounded w-full" />
-                            <div className="h-4 skeleton-shimmer rounded w-5/6" />
-                            <div className="h-4 skeleton-shimmer rounded w-full" />
-                            <div className="h-4 skeleton-shimmer rounded w-4/6" />
-                            <div className="h-40 skeleton-shimmer rounded-lg w-full mt-6" />
-                            <div className="h-4 skeleton-shimmer rounded w-full" />
-                            <div className="h-4 skeleton-shimmer rounded w-3/4" />
-                        </div>
-                    </div>
-                    {/* 사이드바 스켈레톤 */}
-                    <aside className="hidden xl:block w-64 shrink-0">
-                        <div className="sticky top-20 rounded-lg bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 p-4 space-y-3">
-                            <div className="h-4 skeleton-shimmer rounded w-1/2" />
-                            <div className="h-3 skeleton-shimmer rounded w-3/4 ml-3" />
-                            <div className="h-3 skeleton-shimmer rounded w-2/3 ml-3" />
-                            <div className="h-3 skeleton-shimmer rounded w-3/4 ml-6" />
-                            <div className="h-4 skeleton-shimmer rounded w-1/2" />
-                            <div className="h-3 skeleton-shimmer rounded w-2/3 ml-3" />
-                        </div>
-                    </aside>
+            <div className="article-layout has-toc min-h-screen" role="status" aria-label="글을 불러오는 중">
+                <div className="space-y-5">
+                    <div className="h-4 w-20 rounded skeleton-shimmer" />
+                    <div className="h-10 w-4/5 rounded skeleton-shimmer" />
+                    <div className="h-4 w-1/2 rounded skeleton-shimmer" />
+                    <div className="h-6 w-1/3 rounded skeleton-shimmer" />
+                    <div className="h-4 rounded skeleton-shimmer mt-16" />
+                    <div className="h-4 w-5/6 rounded skeleton-shimmer" />
+                    <div className="h-4 w-3/4 rounded skeleton-shimmer" />
+                    <div className="h-36 rounded-lg skeleton-shimmer" />
                 </div>
             </div>
         );
@@ -477,119 +245,120 @@ const PageLayout: React.FC = () => {
     }
 
     return (
-        <div className="min-h-screen bg-gray-50 dark:bg-gray-900 transition-colors">
-            {/* 브라우저 탭 제목 (React 19 자동 <head> 호이스팅) */}
+        <div className="article-page" style={{ '--read-progress': progress / 100 } as React.CSSProperties}>
             <title>{`${pageData.title} - ${siteName}`}</title>
+            <div className="reading-bar" role="progressbar" aria-label="본문 읽기 진행률" aria-valuenow={progress} />
 
-            <div className="max-w-7xl mx-auto px-4 py-6 sm:py-8 xl:flex xl:gap-8">
-                {/* 메인 콘텐츠 영역 */}
-                <article className="flex-1 min-w-0 max-w-4xl mx-auto xl:mx-0 animate-fade-in-up">
-                    {/* 헤더 섹션 */}
-                    <header className="article-heading max-w-3xl mx-auto mb-6 sm:mb-8">
-                        <Link to="/board" className="article-back">← 전체 글</Link>
-                        <h1 className="text-2xl sm:text-3xl md:text-4xl font-bold mb-4 text-gray-900 dark:text-white [word-break:keep-all] wrap-anywhere">
-                            {pageData.title}
-                        </h1>
-                        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-                            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-gray-600 dark:text-gray-300">
-                                <span>작성일: {formatDate(pageData.created_at)}</span>
-                                {pageData.updated_at !== pageData.created_at && (
-                                    <span>수정일: {formatDate(pageData.updated_at)}</span>
+            {headings.length > 0 && (
+                <button
+                    ref={tocButtonRef}
+                    onClick={() => setIsMobileTocOpen(true)}
+                    className="toc-trigger"
+                    aria-label="목차 열기"
+                    aria-expanded={isMobileTocOpen}
+                    aria-controls="mobile-toc"
+                >
+                    <svg width="18" height="18" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                        <path strokeLinecap="round" strokeWidth={2} d="M8 5h13M8 12h13M8 19h13M3 5h2M3 12h2M3 19h2" />
+                    </svg>
+                    목차
+                    <span className="truncate">{headings.find(item => item.id === activeHeadingId)?.text}</span>
+                    <span>{progress}%</span>
+                </button>
+            )}
+
+            <div className={`article-layout${headings.length ? ' has-toc' : ''}`}>
+                <div className="min-w-0">
+                    <article ref={articleRef}>
+                        <header className="article-heading">
+                            <Link to="/board" className="article-back">
+                                <svg viewBox="0 0 20 20" width="18" height="18" stroke="currentColor" strokeWidth="1.7" fill="none" aria-hidden="true">
+                                    <path d="M17 10H3m6-6-6 6 6 6" />
+                                </svg>
+                                전체 글
+                            </Link>
+                            <h1>{pageData.title}</h1>
+                            <div className="article-info">
+                                <div className="article-meta">
+                                    <span>
+                                        <svg width="15" height="15" viewBox="0 0 20 20" stroke="currentColor" strokeWidth="1.5" fill="none" aria-hidden="true">
+                                            <rect x="2" y="4" width="16" height="14" rx="2" /><path d="M2 8h16M6 2v4m8-4v4" />
+                                        </svg>
+                                        <time dateTime={pageData.created_at}>{formatDate(pageData.created_at)}</time>
+                                    </span>
+                                    {pageData.updated_at !== pageData.created_at && (
+                                        <span><time dateTime={pageData.updated_at}>{formatDate(pageData.updated_at)} 수정</time></span>
+                                    )}
+                                    <span>
+                                        <svg width="16" height="16" viewBox="0 0 20 20" stroke="currentColor" strokeWidth="1.5" fill="none" aria-hidden="true">
+                                            <path d="M1 10Q10-3 19 10 10 23 1 10Z" /><circle cx="10" cy="10" r="2.8" />
+                                        </svg>
+                                        조회 {pageData.view_count.toLocaleString('ko-KR')}
+                                    </span>
+                                </div>
+                                {/* 수정/삭제 버튼 (인증된 사용자만) */}
+                                {isAuthenticated && (
+                                    <div className="flex items-center gap-2">
+                                        <button
+                                            onClick={handleEdit}
+                                            className="flex items-center gap-1.5 px-3 sm:px-4 py-2 text-sm font-medium text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-900/30 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 rounded-lg transition-colors"
+                                        >
+                                            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
+                                            </svg>
+                                            수정
+                                        </button>
+                                        <button
+                                            onClick={handleDelete}
+                                            disabled={isDeleting}
+                                            className="flex items-center gap-1.5 px-3 sm:px-4 py-2 text-sm font-medium text-red-700 dark:text-red-400 bg-red-50 dark:bg-red-900/30 hover:bg-red-100 dark:hover:bg-red-900/50 disabled:opacity-50 rounded-lg transition-colors"
+                                        >
+                                            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                                            </svg>
+                                            {isDeleting ? '삭제 중...' : '삭제'}
+                                        </button>
+                                    </div>
                                 )}
-                                <span>조회 {pageData.view_count}</span>
                             </div>
 
-                            {/* 수정/삭제 버튼 (인증된 사용자만) */}
-                            {isAuthenticated && (
-                                <div className="flex items-center gap-2">
-                                    <button
-                                        onClick={handleEdit}
-                                        className="flex items-center gap-1.5 px-3 sm:px-4 py-2 text-sm font-medium text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-900/30 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 rounded-lg transition-colors"
-                                    >
-                                        <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
-                                        </svg>
-                                        수정
-                                    </button>
-                                    <button
-                                        onClick={handleDelete}
-                                        disabled={isDeleting}
-                                        className="flex items-center gap-1.5 px-3 sm:px-4 py-2 text-sm font-medium text-red-700 dark:text-red-400 bg-red-50 dark:bg-red-900/30 hover:bg-red-100 dark:hover:bg-red-900/50 disabled:opacity-50 rounded-lg transition-colors"
-                                    >
-                                        <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
-                                        </svg>
-                                        {isDeleting ? '삭제 중...' : '삭제'}
-                                    </button>
+                            {pageData.tags.length > 0 && (
+                                <div className="article-tags">
+                                    <PostTags key={pageData.id} tags={pageData.tags} />
                                 </div>
                             )}
-                        </div>
+                        </header>
+                        <PostMarkdownContent content={pageData.content} headings={headings} />
+                    </article>
 
-                        {/* 태그 */}
-                        {pageData.tags.length > 0 && (
-                            <div className="mt-4">
-                                <PostTags key={pageData.id} tags={pageData.tags} />
-                            </div>
-                        )}
-                    </header>
-
-                    {/* Markdown 콘텐츠 */}
-                    <PostMarkdownContent content={pageData.content} headings={headings} />
-
-                    {/* 하단 네비게이션 */}
-                    <div className="mt-12 pt-8 border-t border-gray-200 dark:border-gray-700">
+                    <div className="article-end">
                         <RelatedPosts key={pageData.id} postId={pageData.id} />
-                        <Link
-                            to="/board"
-                            className="flex items-center gap-2 text-gray-600 dark:text-gray-400 hover:text-emerald-600 dark:hover:text-emerald-400 transition-colors"
-                        >
-                            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
-                            </svg>
-                            전체 글 보기
-                        </Link>
+                        <Link to="/board" className="article-back">← 전체 글 보기</Link>
                     </div>
-                </article>
+                </div>
 
-                {/* 데스크톱 사이드바 TOC (xl 이상) */}
                 {headings.length > 0 && (
-                    <aside className="hidden xl:block w-64 shrink-0 animate-fade-in" style={{ animationDelay: '0.2s' }}>
-                        <div className="sticky top-20 max-h-[calc(100vh-6rem)] overflow-y-auto rounded-lg bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 p-4 shadow-sm">
-                            <TableOfContents
-                                headings={headings}
-                                activeId={activeHeadingId}
-                                onItemClick={handleTocItemClick}
-                            />
+                    <aside className="article-aside">
+                        <div className="reading-guide">
+                            <ReadingTrail />
+                            <div className="guide-header">
+                                <h2>목차</h2>
+                                <span aria-hidden="true">{progress}%</span>
+                            </div>
+                            <TableOfContents headings={headings} activeId={activeHeadingId}
+                                onItemClick={handleTocItemClick} onTopClick={handleTopClick} />
                         </div>
                     </aside>
                 )}
             </div>
 
-            {/* 모바일 플로팅 TOC 버튼 (xl 미만) */}
-            {headings.length > 0 && (
+            {isMobileTocOpen && (
                 <>
-                    <button
-                        ref={tocButtonRef}
-                        onClick={() => setIsMobileTocOpen(true)}
-                        className="xl:hidden fixed bottom-[max(1.5rem,env(safe-area-inset-bottom))] right-4 z-40 h-12 px-4 gap-2 bg-emerald-700 dark:bg-emerald-600 hover:bg-emerald-800 text-white rounded-full shadow-lg flex items-center justify-center focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-400"
-                        aria-label="목차 열기"
-                        aria-expanded={isMobileTocOpen}
-                        aria-controls="mobile-toc"
-                    >
-                        <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M4 10h16M4 14h16M4 18h16" />
-                        </svg>
-                        <span className="text-sm font-semibold">목차</span>
-                    </button>
-
-                    {/* 모바일 TOC 드로어 */}
-                    {isMobileTocOpen && (
-                        <div
-                            className="xl:hidden fixed inset-0 bg-black/30 backdrop-blur-sm z-50 transition-opacity duration-300"
-                            onClick={() => setIsMobileTocOpen(false)}
-                        />
-                    )}
-                    {isMobileTocOpen && <div
+                    <div
+                        className="toc-shade fixed inset-0 bg-black/50 backdrop-blur-sm z-50"
+                        onClick={() => setIsMobileTocOpen(false)}
+                    />
+                    <div
                         id="mobile-toc"
                         ref={tocPanelRef}
                         role="dialog"
@@ -597,7 +366,7 @@ const PageLayout: React.FC = () => {
                         aria-labelledby="mobile-toc-title"
                         tabIndex={-1}
                         onKeyDown={handleTocKeyDown}
-                        className="xl:hidden fixed bottom-0 left-0 right-0 z-50 outline-none"
+                        className="toc-drawer fixed bottom-0 left-0 right-0 z-50 outline-none"
                     >
                         <div className="bg-white dark:bg-gray-800 rounded-t-2xl shadow-2xl border-t border-gray-200 dark:border-gray-700 max-h-[70dvh] flex flex-col pb-[env(safe-area-inset-bottom)]">
                             {/* 드로어 핸들 */}
@@ -607,9 +376,10 @@ const PageLayout: React.FC = () => {
 
                             {/* 드로어 헤더 */}
                             <div className="flex items-center justify-between px-5 py-3 border-b border-gray-200 dark:border-gray-700">
-                                <h2 id="mobile-toc-title" className="text-base font-semibold text-gray-900 dark:text-white">
-                                    목차
+                                <h2 id="mobile-toc-title" className="flex items-center gap-3 text-base font-semibold">
+                                    목차 <span className="text-sm text-emerald-700 dark:text-emerald-300">{progress}%</span>
                                 </h2>
+                                <ReadingTrail />
                                 <button
                                     onClick={() => setIsMobileTocOpen(false)}
                                     className="p-3 text-gray-600 hover:text-gray-900 dark:text-gray-300 dark:hover:text-white rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700"
@@ -622,20 +392,16 @@ const PageLayout: React.FC = () => {
                             </div>
 
                             {/* 드로어 콘텐츠 */}
-                            <div className="overflow-y-auto overscroll-contain px-5 py-4">
+                            <div className="mobile-guide min-h-0 px-5 pb-5">
                                 <TableOfContents
                                     headings={headings}
                                     activeId={activeHeadingId}
                                     onItemClick={handleTocItemClick}
-                                    showTitle={false}
-                                    onTopClick={() => {
-                                        setIsMobileTocOpen(false);
-                                        window.requestAnimationFrame(() => window.scrollTo({ top: 0, behavior: 'instant' }));
-                                    }}
+                                    onTopClick={handleTopClick}
                                 />
                             </div>
                         </div>
-                    </div>}
+                    </div>
                 </>
             )}
         </div>

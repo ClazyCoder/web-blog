@@ -60,16 +60,19 @@ export function parseMarkdownHeadings(markdown: string): TocItem[] {
     const lines = markdown.split('\n');
     const headings: TocItem[] = [];
     const slugCount = new Map<string, number>();
-    let inCodeBlock = false;
+    let fence = '';
 
     for (const [lineIndex, line] of lines.entries()) {
-        // 코드 블록 토글
-        if (line.trim().startsWith('```')) {
-            inCodeBlock = !inCodeBlock;
+        // A shorter delimiter or a different marker inside a fence is code, not its end.
+        const marker = line.trim().match(/^(`{3,}|~{3,})(.*)$/);
+        if (fence) {
+            if (marker && marker[1].startsWith(fence) && !marker[2].trim()) fence = '';
             continue;
         }
-
-        if (inCodeBlock) continue;
+        if (marker && !(marker[1][0] === '`' && marker[2].includes('`'))) {
+            fence = marker[1];
+            continue;
+        }
 
         // ATX 스타일 헤딩 매칭 (# ~ ###)
         const match = line.match(/^(#{1,3})\s+(.+)$/);
@@ -104,4 +107,23 @@ export function resolveHeadingId(text: string, level: number, headings: TocItem[
 export function getHeadingSlug(text: string, allHeadings: TocItem[]): string {
     const item = allHeadings.find(h => h.text === text);
     return item?.id || slugifyHeadingText(text);
+}
+
+interface TocRow extends TocItem {
+    ancestors: string[];
+    hasChildren: boolean;
+}
+
+export function buildTocRows(headings: TocItem[]): TocRow[] {
+    const stack: TocRow[] = [];
+    return headings.map((heading, index) => {
+        while (stack.length && stack[stack.length - 1].level >= heading.level) stack.pop();
+        const row = {
+            ...heading,
+            ancestors: stack.map(parent => parent.id),
+            hasChildren: headings[index + 1]?.level > heading.level,
+        };
+        stack.push(row);
+        return row;
+    });
 }

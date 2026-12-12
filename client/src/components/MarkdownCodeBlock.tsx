@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useTheme } from '../context/useTheme';
 import { InCodeFenceContext } from '../context/codeFenceContext';
+import './MarkdownCodeBlock.css';
 
 const MERMAID_THEME_VARIABLES = {
     light: {
@@ -132,50 +133,48 @@ function getFenceLanguage(children: React.ReactNode): string | null {
     return language;
 }
 
-interface CodeBlockHeaderProps {
-    language: string | null;
-    copied: boolean;
-    onCopy: () => void;
-}
+function CopyButton({ code }: { code: string }) {
+    const [state, setState] = useState<'idle' | 'copied' | 'error'>('idle');
+    const timer = useRef<number | undefined>(undefined);
+    useEffect(() => () => window.clearTimeout(timer.current), []);
 
-const CodeBlockHeader: React.FC<CodeBlockHeaderProps> = ({ language, copied, onCopy }) => (
-    <div className="flex min-h-11 items-center justify-between gap-3 border-b border-slate-700/80 bg-[#173127] px-3 sm:px-4">
-        <div className="flex min-w-0 items-center gap-2.5">
-            <span
-                className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-emerald-400/10 font-mono text-[11px] font-bold text-emerald-300 ring-1 ring-inset ring-emerald-300/15"
-                aria-hidden="true"
-            >
-                &gt;_
-            </span>
-            <span className="truncate font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-slate-300">
-                {language || 'code'}
-            </span>
-        </div>
+    const copy = async () => {
+        try {
+            await navigator.clipboard.writeText(code);
+            setState('copied');
+        } catch {
+            setState('error');
+        }
+        window.clearTimeout(timer.current);
+        timer.current = window.setTimeout(() => setState('idle'), 2200);
+    };
+
+    const label = { idle: '복사', copied: '복사됨', error: '복사 실패' }[state];
+    return (
         <button
             type="button"
-            onClick={onCopy}
-            className={`inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
-                copied
-                    ? 'border-emerald-400/30 bg-emerald-400/10 text-emerald-300'
-                    : 'border-slate-600/70 bg-slate-800/60 text-slate-300 hover:border-slate-500 hover:bg-slate-700/70 hover:text-white'
-            }`}
-            aria-label={copied ? '코드 복사 완료' : '코드 복사'}
-            title={copied ? '복사됨' : '코드 복사'}
+            onClick={copy}
+            disabled={!code}
+            data-state={state}
+            aria-label={state === 'copied' ? '코드 복사 완료' : `코드 ${label}`}
+            title={state === 'error' ? '클립보드에 접근할 수 없습니다. 코드를 직접 선택해 복사해 주세요.' : '코드 복사'}
         >
-            {copied ? (
-                <svg className="h-3.5 w-3.5" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
-                    <path fillRule="evenodd" d="M16.704 5.29a1 1 0 010 1.414l-7.2 7.2a1 1 0 01-1.415 0l-3.2-3.2a1 1 0 111.414-1.414l2.493 2.493 6.493-6.493a1 1 0 011.415 0z" clipRule="evenodd" />
-                </svg>
-            ) : (
-                <svg className="h-3.5 w-3.5" viewBox="0 0 20 20" fill="none" stroke="currentColor" aria-hidden="true">
-                    <rect x="6" y="6" width="9" height="10" rx="1.5" strokeWidth="1.5" />
-                    <path d="M12.5 6V4.5A1.5 1.5 0 0 0 11 3H5a1.5 1.5 0 0 0-1.5 1.5V12A1.5 1.5 0 0 0 5 13.5h1" strokeWidth="1.5" />
-                </svg>
-            )}
-            <span aria-live="polite">{copied ? '복사됨' : '복사'}</span>
+            <svg width="16" height="16" viewBox="0 0 20 20" aria-hidden="true">
+                {state === 'copied' ? (
+                    <path d="m3 10 4.5 4.5L17 5" pathLength="1" />
+                ) : state === 'error' ? (
+                    <path d="m5 5 10 10M15 5 5 15" />
+                ) : (
+                    <>
+                        <rect x="7" y="7" width="10" height="10" rx="2" />
+                        <path d="M13 4.5A1.5 1.5 0 0 0 11.5 3H5a2 2 0 0 0-2 2v6.5A1.5 1.5 0 0 0 4.5 13" />
+                    </>
+                )}
+            </svg>
+            <span aria-live="polite">{label}</span>
         </button>
-    </div>
-);
+    );
+}
 
 /** Mermaid는 현재 페이지 테마와 함께 다시 렌더링한다. */
 const MermaidDiagram: React.FC<{ code: string }> = ({ code }) => {
@@ -254,7 +253,7 @@ const MermaidDiagram: React.FC<{ code: string }> = ({ code }) => {
                 aria-hidden={error ? true : undefined}
             />
             {error ? (
-                <pre className="m-0 overflow-x-auto bg-[#0a1916] px-5 py-5 font-mono text-[13px] leading-6 text-slate-200 whitespace-pre-wrap">
+                <pre className="code-block__source" data-wrapped="true">
                     {code}
                 </pre>
             ) : null}
@@ -263,38 +262,53 @@ const MermaidDiagram: React.FC<{ code: string }> = ({ code }) => {
 };
 
 const MarkdownCodeBlock: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-    const [copied, setCopied] = useState(false);
-    const copiedTimerRef = useRef<number | null>(null);
     const language = useMemo(() => getFenceLanguage(children), [children]);
     const codeText = useMemo(() => extractCodeText(children), [children]);
+    const isDiagram = language === 'mermaid';
+    const source = useRef<HTMLPreElement>(null);
+    const [wrapped, setWrapped] = useState(false);
+    const [overflowing, setOverflowing] = useState(false);
+    const scrollable = overflowing && !wrapped;
 
-    useEffect(() => () => {
-        if (copiedTimerRef.current) window.clearTimeout(copiedTimerRef.current);
-    }, []);
-
-    const handleCopy = async () => {
-        if (!codeText.trim()) return;
-
-        try {
-            await navigator.clipboard.writeText(codeText);
-            setCopied(true);
-
-            if (copiedTimerRef.current) window.clearTimeout(copiedTimerRef.current);
-            copiedTimerRef.current = window.setTimeout(() => setCopied(false), 1600);
-        } catch (error) {
-            console.error('코드 복사 실패:', error);
-        }
-    };
+    // 가로로 넘치는 코드에만 줄바꿈 도구와 키보드 스크롤을 제공한다.
+    useEffect(() => {
+        const element = source.current;
+        if (!element || wrapped) return;
+        const observer = new ResizeObserver(() => {
+            setOverflowing(element.scrollWidth > element.clientWidth);
+        });
+        observer.observe(element);
+        return () => observer.disconnect();
+    }, [codeText, isDiagram, wrapped]);
 
     return (
-        <div className="code-block relative my-6 overflow-hidden rounded-xl border border-slate-700/80 bg-[#0a1916] shadow-[0_14px_34px_-22px_rgba(15,23,42,0.85)] ring-1 ring-black/5 dark:shadow-black/30">
-            <div className="absolute inset-x-0 top-0 z-10 h-px bg-gradient-to-r from-transparent via-emerald-400/70 to-transparent" aria-hidden="true" />
-            <CodeBlockHeader language={language} copied={copied} onCopy={handleCopy} />
+        <div className="code-block">
+            <div className="code-block__tools">
+                <svg width="18" height="14" viewBox="0 0 18 14" fill="currentColor" aria-hidden="true">
+                    <path d="M0 1h3v2h2v2h2v4H5v2H3v2H0v-2h2V9h2V5H2V3H0Z" />
+                    <path d="M9 11h9v2H9Z" />
+                </svg>
+                <span className="code-block__language">{language || 'code'}</span>
+                {!isDiagram && (overflowing || wrapped) && (
+                    <button type="button" aria-label="긴 줄 자동 줄바꿈" aria-pressed={wrapped}
+                        title={wrapped ? '줄바꿈 해제' : '긴 줄 자동 줄바꿈'}
+                        onClick={() => setWrapped(value => !value)}>
+                        <svg width="16" height="16" viewBox="0 0 20 20" aria-hidden="true">
+                            <path d="M2 4h16M2 9h12a3 3 0 0 1 0 6h-4m2-2-2 2 2 2M2 15h4" />
+                        </svg>
+                        <span className="code-block__wrap-label">줄바꿈</span>
+                    </button>
+                )}
+                <CopyButton code={codeText} />
+            </div>
             <InCodeFenceContext.Provider value={true}>
-                {language === 'mermaid' ? (
+                {isDiagram ? (
                     <MermaidDiagram code={codeText} />
                 ) : (
-                    <pre className="m-0 overflow-x-auto bg-[#0a1916] px-5 py-5 font-mono text-[13px] leading-6 text-slate-200 sm:px-6 sm:text-sm">
+                    <pre ref={source} className="code-block__source" data-wrapped={wrapped}
+                        role={scrollable ? 'region' : undefined}
+                        tabIndex={scrollable ? 0 : undefined}
+                        aria-label={scrollable ? '코드. 방향키로 좌우 스크롤할 수 있습니다.' : undefined}>
                         {children}
                     </pre>
                 )}
