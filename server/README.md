@@ -66,7 +66,10 @@ python main.py
 
 아이콘 관리는 인증이 필요합니다. SVG는 128 KiB 이하의 그룹과 기본 도형만 허용합니다. PNG, JPEG, WebP, GIF는 최대 2048×2048이며 업로드 및 변환 결과 각각 2 MiB 이하로 제한합니다. 애니메이션은 GIF만 지원하며 120프레임, 전체 프레임 합계 1,600만 픽셀 이하여야 합니다. 본문 이미지에는 별도의 기존 제한을 적용합니다.
 
-`uv run alembic upgrade head`로 `982bf9107dce`를 적용합니다. Docker 서버는 시작 시 마이그레이션을 실행합니다. 아이콘 파일은 DB의 `icons` 테이블에 저장되므로 백업에 포함해야 합니다.
+등록한 SVG와 래스터 아이콘은 전용 디렉터리에 저장합니다. Docker Compose는 `icon_files:/app/icon-files` 영구 볼륨을 사용합니다. 로컬에서는 `ICON_DIR=icon-files`가 기본값입니다. DB의 `icons` 테이블은 이름, MIME 유형과 실제 파일을 찾는 `storage_key`를 관리합니다. [스냅샷](../docs/BACKUPS.md)에는 DB, 본문 업로드, 등록 아이콘 파일이 모두 포함됩니다.
+
+> [!IMPORTANT]
+> 기존 설치에서는 업데이트 전 DB와 업로드 파일을 백업하세요. `982bf9107dce`에서 도입된 아이콘의 DB 바이너리 데이터를 `e4ac0b8d87f1`이 개별 파일로 옮깁니다. 아이콘 ID와 글의 `icon:<id>` 참조는 유지됩니다. Docker 서버는 시작할 때 마이그레이션을 실행하므로 **먼저 쓰기 가능한 영구 볼륨을 연결하세요.** 로컬에서는 마이그레이션과 서버가 같은 `ICON_DIR`을 사용하도록 설정한 뒤 `uv run alembic upgrade head`를 실행하세요.
 
 ### Images
 

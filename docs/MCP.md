@@ -115,7 +115,7 @@ MCP_ENABLED=true
 ## 설치와 배포
 
 1. 기존 DB와 uploads 볼륨을 백업합니다. `.env.example`을 참고하여 공개 origin, MCP 활성화, Redis 인증을 설정합니다. 클라이언트 등록 설정은 필요하지 않습니다.
-2. `server`에서 `uv sync --frozen --extra dev`, `uv run alembic upgrade head`로 의존성과 마이그레이션을 적용합니다. `7e9a1c2d4f60`은 MCP 테이블 3개와 이미지 보존 플래그를, `982bf9107dce`는 `icons` 테이블과 `posts.thumbnail_source`를 추가합니다. 기존 글은 자동 선택 상태로 유지됩니다.
+2. `server`에서 `uv sync --frozen --extra dev`, `uv run alembic upgrade head`로 의존성과 마이그레이션을 적용합니다. `7e9a1c2d4f60`은 MCP 테이블 3개와 이미지 보존 플래그를, `982bf9107dce`는 `icons` 테이블과 `posts.thumbnail_source`를 추가합니다. `e4ac0b8d87f1`은 등록된 아이콘 파일을 `ICON_DIR`로 옮기므로 먼저 [전용 볼륨과 백업](./BACKUPS.md)을 확인합니다. 기존 글은 자동 선택 상태로 유지됩니다.
 3. 기존 배포 방식으로 백엔드와 프론트엔드를 함께 빌드합니다. Docker entrypoint도 기존 방식대로 migration을 수행합니다.
 4. nginx의 `/mcp`, OAuth 및 well-known 경로를 백엔드로 전달합니다. 저장소 nginx 설정에 반영되어 있습니다. Cloudflare가 해당 기계 클라이언트 경로에 브라우저 챌린지·HTML 인증 페이지·캐시를 반환하지 않도록 별도로 확인해야 합니다. 관리자 승인 화면은 기존 브라우저 인증을 유지합니다.
 5. 공개 HTTPS에서 metadata, OAuth+PKCE 연결, `list_posts`, 승인 전후 상태를 확인합니다. 이 저장소의 로컬 테스트는 운영 Cloudflare 정책이나 실제 모델 계정 연결을 검증하지 않습니다.

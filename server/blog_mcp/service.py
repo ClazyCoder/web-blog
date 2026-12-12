@@ -175,7 +175,7 @@ async def snapshot(db, action, target_id, payload, *, lock=False):
             # resolve_thumbnail_source holds the icon row lock until commit.
             icon = await db.get(Icon, int(source.split(":", 1)[1]))
             state["icon"] = {"id": icon.id, "name": icon.name, "mime_type": icon.mime_type,
-                             "sha256": hashlib.sha256(icon.data).hexdigest()}
+                             "sha256": icon.sha256}
     return state
 
 
@@ -291,7 +291,7 @@ async def apply_change(db, req):
     data = req.payload
     if req.action == "icon.create":
         icon = await post_visuals.create_icon(db, data["name"], req.blob)
-        if icon.data != req.blob or icon.mime_type != "image/svg+xml":
+        if icon.sha256 != data["sha256"] or icon.mime_type != "image/svg+xml":
             raise HTTPException(409, "Icon differs from approved content")
         result = {"icon_id": icon.id, "url": icon.url, "thumbnail_source": f"icon:{icon.id}"}
     elif req.action == "post.create":

@@ -71,10 +71,13 @@ class FakeRedis:
 
 @pytest.fixture
 def api(tmp_path, monkeypatch):
+    monkeypatch.setenv("ICON_DIR", str(tmp_path / "icon-files"))
     engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'test.db'}")
     sessions = async_sessionmaker(engine, expire_on_commit=False)
     image_dir = tmp_path / "images"
     image_dir.mkdir()
+    for ident in range(1, 8):
+        PILImage.new("RGB", (16, 16)).save(image_dir / f"{ident}.png")
     monkeypatch.setattr(image_router, "UPLOAD_DIR", image_dir)
     store = FakeRedis()
     monkeypatch.setattr(redis_store, "_redis", store)
@@ -94,16 +97,14 @@ def api(tmp_path, monkeypatch):
                             status=state, is_secret=secret, tags=[f"tag-{ident}"],
                             deleted_at=datetime.now() if deleted else None))
                 db.add(Image(id=ident, storage_key=f"images/{ident}.png",
-                             original_filename=f"{ident}.png", file_size=80,
+                             original_filename=f"{ident}.png", file_size=(image_dir / f"{ident}.png").stat().st_size,
                              post_id=ident, is_temporary=False, mime_type="image/png"))
             db.add(Image(id=5, storage_key="images/5.png", original_filename="5.png",
-                         file_size=80, is_temporary=True))
+                         file_size=(image_dir / "5.png").stat().st_size, is_temporary=True))
             db.add(Image(id=6, storage_key="images/6.png", original_filename="6.png",
-                         file_size=80, deleted_at=datetime.now(), post_id=1))
+                         file_size=(image_dir / "6.png").stat().st_size, deleted_at=datetime.now(), post_id=1))
             await db.commit()
     asyncio.run(setup())
-    for ident in range(1, 8):
-        PILImage.new("RGB", (16, 16)).save(image_dir / f"{ident}.png")
 
     async def test_db():
         async with sessions() as db:

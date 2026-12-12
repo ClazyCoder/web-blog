@@ -1,8 +1,14 @@
 __pycache__
 *.pyc
 .venv
+.pytest_cache
+.uv_cache
 .env
 uploads/
+icon-files/
+backups/
+**/web-blog-*.zip
+**/.web-blog-backup.*
 blog.db
 *.db
 .git

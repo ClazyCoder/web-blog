@@ -5,6 +5,7 @@ FastAPI 기반 블로그 서버
 
 import asyncio
 import logging
+from pathlib import Path
 from contextlib import asynccontextmanager, AsyncExitStack
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse
@@ -20,11 +21,13 @@ import uvicorn
 load_dotenv()
 
 # 라우터 임포트
-from routers import image, icons, auth as auth_router, post, og
+from routers import image, icons, auth as auth_router, post, og, backups
 import auth
 
 # 서비스 임포트
 from services.image_cleanup import start_cleanup_scheduler
+from services.backups import BackupManager
+from db.session import engine
 
 # Redis 임포트
 from db.redis import init_redis, close_redis
@@ -49,6 +52,7 @@ async def lifespan(app: FastAPI):
     # Startup: 백그라운드 태스크 시작
     cleanup_task = asyncio.create_task(start_cleanup_scheduler())
     async with AsyncExitStack() as stack:
+        await stack.enter_async_context(app.state.backups.lifespan())
         if getattr(app.state, "mcp_server", None):
             from blog_mcp.storage import maintenance
             await stack.enter_async_context(maintenance())
@@ -103,6 +107,11 @@ app.add_middleware(
 app.middleware("http")(security_headers_and_origin)
 
 # 라우터 등록
+app.state.backups = BackupManager(
+    Path(os.getenv("BACKUP_DIR") or "backups"), engine, image.UPLOAD_DIR.parent,
+    os.getenv("TZ") or "Asia/Seoul",
+)
+app.include_router(backups.router)
 app.include_router(auth_router.router)
 app.include_router(image.router)
 app.include_router(image.files_router)

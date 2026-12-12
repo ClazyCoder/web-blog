@@ -79,8 +79,14 @@ services:
       CORS_ORIGINS: "http://localhost,http://localhost:80"
       # 타임존
       TZ: ${TIMEZONE:-Asia/Seoul}
+      BACKUP_DIR: /app/backups
+      ICON_DIR: /app/icon-files
     volumes:
       - uploads:/app/uploads
+      - icon_files:/app/icon-files
+      - type: bind
+        source: ${BACKUP_HOST_PATH:-./backups}
+        target: /app/backups
 
   # ============================================
   # React 프론트엔드 (nginx)
@@ -106,3 +112,4 @@ volumes:
   pgdata:
   redisdata:
   uploads:
+  icon_files:
