@@ -1,4 +1,6 @@
 @import "tailwindcss";
+@import "./forest.css";
+@custom-variant dark (&:where(.dark, .dark *));
 
 html {
   scroll-padding-top: 5rem; /* 헤더 높이 고려, hash 링크 스크롤 시 오프셋 */
@@ -43,7 +45,7 @@ html {
   animation: skeleton-shimmer 1.5s ease-in-out infinite;
 }
 
-@media (prefers-color-scheme: dark) {
+.dark {
   .skeleton-shimmer {
     background: linear-gradient(90deg, #374151 25%, #4b5563 50%, #374151 75%);
     background-size: 200% 100%;
@@ -52,6 +54,7 @@ html {
 
 /* prefers-reduced-motion 대응 */
 @media (prefers-reduced-motion: reduce) {
+  .skeleton-shimmer,
   .animate-fade-in-up,
   .animate-fade-in {
     animation: none !important;
@@ -80,69 +83,138 @@ code {
   overflow-y: hidden;
 }
 
-/* 다크모드 활성화 */
-@media (prefers-color-scheme: dark) {
-  :root {
-    color-scheme: dark;
-  }
-}
+/* 에디터 미리보기 다크모드 */
+.dark .markdown-content:not(.article-prose) {
+  color: #e5e7eb;
 
-/* Markdown 콘텐츠 다크모드 스타일 */
-@media (prefers-color-scheme: dark) {
-  .markdown-content {
-    color: #e5e7eb;
-  }
-
-  .markdown-content h1,
-  .markdown-content h2,
-  .markdown-content h3,
-  .markdown-content h4,
-  .markdown-content h5,
-  .markdown-content h6 {
+  h1,
+  h2,
+  h3,
+  h4,
+  h5,
+  h6 {
     color: #f9fafb;
   }
 
-  .markdown-content a {
+  a {
     color: #34d399;
   }
 
-  .markdown-content a:hover {
+  a:hover {
     color: #6ee7b7;
   }
 
-  .markdown-content strong {
+  strong {
     color: #f9fafb;
   }
 
-  .markdown-content code:not(.hljs) {
+  :not(pre) > code {
     background-color: #374151;
     color: #e5e7eb;
   }
 
-  .markdown-content blockquote {
+  blockquote {
     color: #d1d5db;
     border-left-color: #4b5563;
   }
 
-  .markdown-content table th {
+  table th {
     background-color: #374151;
     border-color: #4b5563;
     color: #f9fafb;
   }
 
-  .markdown-content table td {
+  table td {
     border-color: #4b5563;
     color: #e5e7eb;
   }
 
-  .markdown-content hr {
+  hr {
     border-color: #4b5563;
   }
 
   /* KaTeX 수식 다크모드 스타일 */
-  .markdown-content .katex,
-  .markdown-content .katex-display {
+  .katex,
+  .katex-display {
     color: #e5e7eb;
   }
 
+}
+
+/* Native links keep cards usable with a keyboard and the browser's link menu. */
+.post-card-link::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+}
+
+.post-card-link:focus-visible {
+  outline: none;
+}
+
+.post-card-link:focus-visible::after {
+  outline: 3px solid #059669;
+  outline-offset: -3px;
+  border-radius: 0.75rem;
+}
+
+.dark .post-card-link:focus-visible::after {
+  outline-color: #6ee7b7;
+}
+
+/* Mermaid: 모바일에서도 글자 크기를 유지하는 고대비 설계도 캔버스 */
+.code-block .mermaid-surface {
+  background-color: #eef6f4;
+  background-image:
+    radial-gradient(circle at 12% 0%, rgb(16 185 129 / 0.09), transparent 32%),
+    linear-gradient(rgb(15 118 110 / 0.055) 1px, transparent 1px),
+    linear-gradient(90deg, rgb(15 118 110 / 0.055) 1px, transparent 1px);
+  background-position: 0 0, -1px -1px, -1px -1px;
+  background-size: auto, 24px 24px, 24px 24px;
+  scrollbar-color: #0f766e #dceae7;
+  scrollbar-width: thin;
+}
+
+.code-block .mermaid-surface:focus-visible {
+  outline: 2px solid #10b981;
+  outline-offset: -3px;
+}
+
+.code-block .mermaid-surface svg {
+  display: block;
+  flex: none;
+  margin-inline: auto;
+}
+
+.code-block .mermaid-surface::-webkit-scrollbar {
+  height: 10px;
+}
+
+.code-block .mermaid-surface::-webkit-scrollbar-track {
+  background: #dceae7;
+}
+
+.code-block .mermaid-surface::-webkit-scrollbar-thumb {
+  background: #0f766e;
+  border: 3px solid #dceae7;
+  border-radius: 999px;
+}
+
+.dark .code-block .mermaid-surface {
+  background-color: #0b1320;
+  background-image:
+    radial-gradient(circle at 12% 0%, rgb(52 211 153 / 0.12), transparent 34%),
+    linear-gradient(rgb(148 163 184 / 0.055) 1px, transparent 1px),
+    linear-gradient(90deg, rgb(148 163 184 / 0.055) 1px, transparent 1px);
+  scrollbar-color: #34d399 #111c2d;
+}
+
+.dark .code-block .mermaid-surface::-webkit-scrollbar-track {
+  background: #111c2d;
+}
+
+.dark .code-block .mermaid-surface::-webkit-scrollbar-thumb {
+  background: #34d399;
+  border-color: #111c2d;
 }

@@ -1,7 +1,11 @@
+import { isValidElement } from 'react';
+import type { ReactNode } from 'react';
+
 export interface TocItem {
     id: string;
     text: string;
     level: number;
+    sourceLine?: number;
 }
 
 /**
@@ -36,14 +40,14 @@ export function generateSlug(text: string, slugCount: Map<string, number>): stri
  * React children에서 순수 텍스트를 추출
  * ReactMarkdown이 넘겨주는 children (string | ReactNode[])를 처리
  */
-export function extractTextFromChildren(children: React.ReactNode): string {
+export function extractTextFromChildren(children: ReactNode): string {
     if (typeof children === 'string') return children;
     if (typeof children === 'number') return String(children);
     if (Array.isArray(children)) {
         return children.map(extractTextFromChildren).join('');
     }
-    if (children && typeof children === 'object' && 'props' in children) {
-        return extractTextFromChildren((children as any).props.children);
+    if (isValidElement<{ children?: ReactNode }>(children)) {
+        return extractTextFromChildren(children.props.children);
     }
     return '';
 }
@@ -56,16 +60,19 @@ export function parseMarkdownHeadings(markdown: string): TocItem[] {
     const lines = markdown.split('\n');
     const headings: TocItem[] = [];
     const slugCount = new Map<string, number>();
-    let inCodeBlock = false;
+    let fence = '';
 
-    for (const line of lines) {
-        // 코드 블록 토글
-        if (line.trim().startsWith('```')) {
-            inCodeBlock = !inCodeBlock;
+    for (const [lineIndex, line] of lines.entries()) {
+        // A shorter delimiter or a different marker inside a fence is code, not its end.
+        const marker = line.trim().match(/^(`{3,}|~{3,})(.*)$/);
+        if (fence) {
+            if (marker && marker[1].startsWith(fence) && !marker[2].trim()) fence = '';
             continue;
         }
-
-        if (inCodeBlock) continue;
+        if (marker && !(marker[1][0] === '`' && marker[2].includes('`'))) {
+            fence = marker[1];
+            continue;
+        }
 
         // ATX 스타일 헤딩 매칭 (# ~ ###)
         const match = line.match(/^(#{1,3})\s+(.+)$/);
@@ -78,11 +85,19 @@ export function parseMarkdownHeadings(markdown: string): TocItem[] {
                 .trim();
             const id = generateSlug(text, slugCount);
 
-            headings.push({ id, text, level });
+            headings.push({ id, text, level, sourceLine: lineIndex + 1 });
         }
     }
 
     return headings;
+}
+
+/** Resolve from source position, so repeated React renders do not consume IDs. */
+export function resolveHeadingId(text: string, level: number, headings: TocItem[], sourceLine?: number): string {
+    const byPosition = sourceLine === undefined ? undefined : headings.find(h => h.sourceLine === sourceLine && h.level === level);
+    if (byPosition) return byPosition.id;
+    const byText = headings.find(h => h.text === text && h.level === level);
+    return byText?.id || `${slugifyHeadingText(text)}-${sourceLine ?? level}`;
 }
 
 /**
@@ -92,4 +107,23 @@ export function parseMarkdownHeadings(markdown: string): TocItem[] {
 export function getHeadingSlug(text: string, allHeadings: TocItem[]): string {
     const item = allHeadings.find(h => h.text === text);
     return item?.id || slugifyHeadingText(text);
+}
+
+interface TocRow extends TocItem {
+    ancestors: string[];
+    hasChildren: boolean;
+}
+
+export function buildTocRows(headings: TocItem[]): TocRow[] {
+    const stack: TocRow[] = [];
+    return headings.map((heading, index) => {
+        while (stack.length && stack[stack.length - 1].level >= heading.level) stack.pop();
+        const row = {
+            ...heading,
+            ancestors: stack.map(parent => parent.id),
+            hasChildren: headings[index + 1]?.level > heading.level,
+        };
+        stack.push(row);
+        return row;
+    });
 }

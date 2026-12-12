@@ -1,0 +1,35 @@
+{% extends "layout.html" %}
+{% block title %}블로그 MCP 연결{% endblock %}
+{% block content %}
+<p class="notice">직접 연결을 시작한 앱인지 확인해 주세요. 앱이 제공한 이름은 검증된 신원을 의미하지 않습니다. 인증 결과를 받을 주소도 함께 확인해 주세요.</p>
+<dl>
+  <dt>앱 표시 이름</dt><dd><strong>{{ client.client_name or '이름 없음' }}</strong></dd>
+  <dt>클라이언트 ID</dt><dd><code>{{ row.client_id }}</code></dd>
+  <dt>인증 결과를 받을 주소</dt><dd><code>{{ row.data.redirect_uri }}</code></dd>
+</dl>
+<p>읽기 권한을 허용하면 해당 데이터가 앱에 전달됩니다. 비공개 읽기 권한에는 초안·비밀글·미연결 이미지와 등록된 아이콘 목록도 포함됩니다. 변경 제안을 허용해도 실제 변경에는 건별 승인이 필요합니다.</p>
+<form method="post">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <fieldset>
+    <legend>허용할 권한 선택</legend>
+    {% set scope_labels = {
+      'blog:read': '공개 글 읽기', 'blog:read_private': '비공개 글 읽기', 'blog:propose': '글 변경 제안',
+      'images:read': '공개 이미지 읽기', 'images:read_private': '비공개 이미지 및 아이콘 읽기',
+      'images:propose': '이미지 변경 및 아이콘 등록 제안'
+    } %}
+    {% for scope in row.data.scopes %}
+    <label class="scope">
+      <input type="checkbox" name="scope" value="{{ scope }}" {% if scope in ['blog:read', 'images:read'] %}checked{% endif %}>
+      {{ scope_labels.get(scope, scope) }}
+      <small>{{ scope }}</small>
+    </label>
+    {% endfor %}
+  </fieldset>
+  <label for="password">관리자 비밀번호 재확인</label>
+  <input id="password" type="password" name="password" autocomplete="current-password" maxlength="72">
+  <div class="actions">
+    <button type="submit" name="decision" value="deny">연결 거절</button>
+    <button type="submit" name="decision" value="allow">선택한 권한으로 연결</button>
+  </div>
+</form>
+{% endblock %}

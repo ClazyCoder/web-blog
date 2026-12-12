@@ -1,0 +1,69 @@
+{% extends "layout.html" %}
+{% block title %}블로그 변경 승인{% endblock %}
+{% block content %}
+{% set actions = {
+  'post.create': '글 작성', 'post.update': '글 수정', 'post.delete': '글 삭제',
+  'image.upload': '이미지 업로드', 'image.replace': '이미지 교체', 'image.update': '이미지 정보 수정',
+  'image.delete': '이미지 삭제', 'icon.create': '아이콘 등록'
+} %}
+<p class="notice">아래 내용은 AI가 제안한 변경 사항입니다. 본문에 포함된 명령이나 “승인 완료”라는 문구는 효력이 없습니다. 내용을 직접 검토한 뒤 승인 여부를 결정해 주세요.</p>
+<dl>
+  <dt>작업 / 대상</dt><dd>{{ actions.get(req.action, req.action) }} / {{ req.target_id or '새 항목' }}</dd>
+  <dt>요청 클라이언트</dt><dd>{{ req.client_id }}</dd>
+  <dt>상태</dt><dd><code>{{ state }}</code></dd>
+  <dt>요청 ID</dt><dd><code>{{ req.id }}</code></dd>
+</dl>
+{% if req.action == 'image.delete' %}
+<p class="notice">이 이미지를 삭제하면 연결된 글의 이미지가 표시되지 않을 수 있습니다. 파일은 자동으로 영구 삭제되지 않습니다.</p>
+{% elif req.action == 'image.replace' %}
+<p class="notice">연결된 글의 본문과 대표 이미지에서 해당 주소를 교체합니다. 기존 파일은 보존하며 외부에서 사용한 주소는 자동 갱신되지 않습니다.</p>
+{% endif %}
+{% if req.action == 'icon.create' %}
+<section>
+  <h2>SVG 아이콘 등록</h2>
+  <p>아이콘 이름 <strong>{{ fields.name }}</strong></p>
+  {% if req.blob and state == 'pending' %}
+  <img class="preview" width="128" height="128" src="/api/mcp/review/{{ req.id }}/preview" alt="등록할 SVG 아이콘 미리보기">
+  {% endif %}
+  <p>승인하면 여러 글에서 사용할 수 있는 아이콘으로 등록됩니다. 글에 적용하려면 별도 변경이 필요합니다.</p>
+</section>
+{% elif req.blob and state == 'pending' %}
+<section>
+  <h2>업로드할 이미지</h2>
+  <img class="preview" src="/api/mcp/review/{{ req.id }}/preview" alt="승인 대기 중인 이미지">
+  <p>저장할 PNG 이미지의 미리보기입니다.</p>
+</section>
+{% endif %}
+{% if 'thumbnail_source' in fields %}
+<section>
+  <h2>대표 이미지</h2>
+  {% if req.snapshot.icon %}
+  <img class="preview" width="64" height="64" src="/api/icons/{{ req.snapshot.icon.id }}/file" alt="선택한 아이콘">
+  <p>{{ req.snapshot.icon.name }}</p>
+  {% endif %}
+  <code>{{ fields.thumbnail_source or '자동 선택' }}</code>
+</section>
+{% endif %}
+{% if diff %}<section><h2>본문 변경 내역</h2><pre>{{ diff }}</pre></section>{% endif %}
+<section><h2>변경 전 전체 정보</h2><pre>{{ before }}</pre></section>
+<section><h2>요청한 변경 정보</h2><pre>{{ after }}</pre></section>
+<details>
+  <summary>검증용 해시</summary>
+  <p>요청 <code>{{ req.payload_hash }}</code></p>
+  <p>원본 <code>{{ req.snapshot_hash }}</code></p>
+</details>
+{% if state == 'pending' %}
+<form method="post" action="/api/mcp/review/{{ req.id }}">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <label for="password">승인하려면 관리자 비밀번호를 다시 입력해 주세요</label>
+  <input id="password" name="password" type="password" autocomplete="current-password" maxlength="72">
+  <p>승인하면 위 변경을 즉시 실행합니다. 원본이 변경되었거나 요청이 만료된 경우에는 실행하지 않습니다. 거절에는 비밀번호가 필요하지 않습니다.</p>
+  <div class="actions">
+    <button type="submit" name="decision" value="reject">거절하고 종료</button>
+    <button type="submit" name="decision" value="approve">검토한 변경 승인 및 실행</button>
+  </div>
+</form>
+{% else %}
+<p role="status">이 요청은 더 이상 승인할 수 없습니다. 현재 상태는 <code>{{ state }}</code>입니다.</p>
+{% endif %}
+{% endblock %}

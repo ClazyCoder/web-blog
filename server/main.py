@@ -5,29 +5,36 @@ FastAPI 기반 블로그 서버
 
 import asyncio
 import logging
-from contextlib import asynccontextmanager
-from fastapi import FastAPI, Request
-from fastapi.middleware.cors import CORSMiddleware
-from fastapi.staticfiles import StaticFiles
+from pathlib import Path
+from contextlib import asynccontextmanager, AsyncExitStack
+from fastapi import FastAPI
 from fastapi.responses import JSONResponse
+from redis.exceptions import RedisError
+from fastapi.middleware.cors import CORSMiddleware
 from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
-from pathlib import Path
+from slowapi.middleware import SlowAPIMiddleware
+from dotenv import load_dotenv
 import os
 import uvicorn
 
+load_dotenv()
+
 # 라우터 임포트
-from routers import image, auth as auth_router, post, og
+from routers import image, icons, auth as auth_router, post, og, backups
 import auth
 
 # 서비스 임포트
 from services.image_cleanup import start_cleanup_scheduler
+from services.backups import BackupManager
+from db.session import engine
 
 # Redis 임포트
 from db.redis import init_redis, close_redis
 
 # 공유 Rate Limiter
 from rate_limit import limiter
+from security import allowed_origins, security_headers_and_origin
 
 # 로깅 설정
 logging.basicConfig(level=logging.INFO)
@@ -40,10 +47,17 @@ async def lifespan(app: FastAPI):
     redis_url = os.getenv("REDIS_URL")
     if redis_url:
         await init_redis(redis_url)
+    auth.init_admin_user()
 
     # Startup: 백그라운드 태스크 시작
     cleanup_task = asyncio.create_task(start_cleanup_scheduler())
-    yield
+    async with AsyncExitStack() as stack:
+        await stack.enter_async_context(app.state.backups.lifespan())
+        if getattr(app.state, "mcp_server", None):
+            from blog_mcp.storage import maintenance
+            await stack.enter_async_context(maintenance())
+            await stack.enter_async_context(app.state.mcp_server.session_manager.run())
+        yield
     # Shutdown: 백그라운드 태스크 정리
     cleanup_task.cancel()
     try:
@@ -72,29 +86,36 @@ app = FastAPI(
 app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 
-# CORS 설정 (환경 변수로 오리진 관리)
-cors_origins = os.getenv(
-    "CORS_ORIGINS",
-    "http://localhost:5173,http://localhost:3000"
-).split(",")
+
+def redis_unavailable_handler(request, exc):
+    # SlowAPI and authentication both fail closed, without leaking connection details.
+    return JSONResponse({"detail": "Service temporarily unavailable"}, status_code=503)
+
+
+app.add_exception_handler(RedisError, redis_unavailable_handler)
+app.add_middleware(SlowAPIMiddleware)
+app.state.allowed_origins = allowed_origins()
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[origin.strip() for origin in cors_origins],
+    allow_origins=list(app.state.allowed_origins),
     allow_credentials=True,
-    allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["Content-Type", "Authorization", "X-Requested-With"],
 )
 
-# 정적 파일 서빙 (업로드된 이미지)
-uploads_dir = Path("uploads")
-uploads_dir.mkdir(exist_ok=True)
-
-app.mount("/uploads", StaticFiles(directory="uploads"), name="uploads")
+app.middleware("http")(security_headers_and_origin)
 
 # 라우터 등록
+app.state.backups = BackupManager(
+    Path(os.getenv("BACKUP_DIR") or "backups"), engine, image.UPLOAD_DIR.parent,
+    os.getenv("TZ") or "Asia/Seoul",
+)
+app.include_router(backups.router)
 app.include_router(auth_router.router)
 app.include_router(image.router)
+app.include_router(image.files_router)
+app.include_router(icons.router)
 app.include_router(post.router)
 app.include_router(og.router)
 
@@ -160,6 +181,11 @@ def main():
         reload=True,  # 개발 모드에서 자동 리로드
         log_level="info"
     )
+
+
+if os.getenv("MCP_ENABLED", "false").lower() == "true":
+    from blog_mcp.install import install_mcp
+    install_mcp(app)
 
 
 if __name__ == "__main__":

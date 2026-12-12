@@ -1,0 +1,157 @@
+.backup-manager {
+    --backup-gap: clamp(16px, 2vw, 24px);
+    --backup-fail: #ac313a;
+    font-variant-numeric: tabular-nums;
+}
+.dark .backup-manager { --backup-fail: #ffb5b5; }
+.backup-manager :is(h2, p) { word-break: keep-all; overflow-wrap: anywhere; }
+
+.backup-manager .admin-toolbar { flex-wrap: wrap; }
+.backup-line, .backup-actions, .backup-info, .backup-retention, .backup-retention label, .backup-switch {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
+.backup-line { justify-content: space-between; }
+.backup-manager .backup-primary {
+    color: var(--forest-bg);
+    background: var(--admin-accent);
+    border-color: var(--admin-accent);
+    font-weight: 700;
+}
+.backup-manager .backup-primary:enabled:hover { background: color-mix(in srgb, var(--admin-accent) 89%, var(--forest-bg)); }
+
+.backup-summary {
+    display: grid;
+    grid-template-columns: 1.7fr 1fr;
+    background: var(--admin-paper);
+    border: 1px solid var(--admin-line);
+    border-radius: 10px;
+}
+.backup-schedule, .backup-status { padding: var(--backup-gap); min-width: 0; }
+.backup-switch { color: var(--admin-muted); font-size: 14px; cursor: pointer; }
+.backup-switch:has(:checked) { color: var(--admin-accent); }
+.backup-schedule .backup-switch input[type=checkbox] {
+    appearance: none;
+    cursor: pointer;
+    width: 38px;
+    height: 22px;
+    padding: 3px;
+    background: var(--admin-line);
+    border-radius: 20px;
+}
+.backup-switch input::before {
+    display: block;
+    content: '';
+    width: 16px;
+    height: 16px;
+    background: var(--admin-muted);
+    border-radius: 50%;
+}
+.backup-schedule .backup-switch input:checked { background: var(--admin-accent); }
+.backup-switch input:checked::before { background: var(--forest-bg); transform: translateX(16px); }
+.backup-fields {
+    display: flex;
+    flex-wrap: wrap;
+    margin: 18px 0;
+    gap: 12px;
+    min-width: 0;
+}
+.backup-fields label {
+    flex: 1 1 100px;
+    color: var(--admin-muted);
+    font-size: 13px;
+    min-width: 0;
+}
+.backup-fields select, .backup-retention input[type=number] {
+    display: block;
+    margin-top: 6px;
+    width: 100%;
+    border: 1px solid var(--admin-line);
+    border-radius: 7px;
+    background: var(--forest-bg);
+    color: var(--admin-ink);
+    font-size: 15px;
+    line-height: 1.4;
+    padding: 9px;
+}
+.backup-retention { gap: 10px 20px; min-height: 36px; font-size: 14px; }
+.backup-retention label { cursor: pointer; }
+.backup-retention input[type=number] { width: 75px; margin: 0; padding: 5px 8px; }
+.backup-summary :is(select,input):disabled { cursor: default; opacity: .6; }
+.backup-summary p { margin-block: 5px 14px; font-size: 13px; }
+.backup-manager small { font-size: 13px; color: var(--admin-muted); }
+.backup-schedule .backup-line:last-child { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--admin-line); }
+.backup-schedule button:enabled { color: var(--admin-accent); border-color: var(--admin-accent); }
+
+.backup-status {
+    overflow-wrap: anywhere;
+    border-left: 1px solid var(--admin-line);
+    border-radius: 0 10px 10px 0;
+    background: var(--admin-soft);
+}
+.backup-status svg { background: var(--ink); border-radius: 5px; padding: 6px; }
+.backup-status dt { color: var(--admin-muted); font-size: 13px; margin-top: 18px; }
+.backup-status dd { margin-top: 5px; font-weight: 600; }
+.backup-status small { display: block; font-weight: normal; margin-top: 5px; }
+.backup-status p { margin-bottom: 0; }
+.backup-running::before {
+    content: '';
+    width: 8px;
+    height: 8px;
+    display: inline-block;
+    background: var(--admin-accent);
+    margin-right: 8px;
+}
+.backup-manager .backup-fail { color: var(--backup-fail); }
+.backup-manager .backup-ok { color: var(--admin-accent); }
+
+.backup-heading { margin: 34px 0 6px; }
+.backup-list { margin-top: 18px; }
+.backup-list li {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    border-top: 1px solid var(--admin-line);
+    gap: 16px;
+    padding: 20px 0;
+    overflow-wrap: anywhere;
+}
+.backup-list li:last-child { border-bottom: 1px solid var(--admin-line); }
+.backup-list .backup-actions { flex-shrink: 0; }
+.backup-info { margin-bottom: 5px; }
+.backup-info .admin-badge { color: var(--admin-accent); font-size: 12px; }
+.backup-info strong { font: 500 13px var(--terminal-font); color: var(--admin-muted); }
+.backup-list .backup-details { font-size: 13px; }
+.backup-details span { display: inline-block; max-width: 100%; }
+.backup-details span + span::before { content: '·'; margin: 0 .38em; }
+.backup-list code { display: block; font: 12px/1.5 var(--terminal-font); color: var(--admin-muted); margin-top: 5px; }
+.backup-list [role=status] { margin-top: 6px; font-size: 13px; }
+.backup-more { display: block; margin: 18px auto; }
+.backup-dialog { overflow-wrap: anywhere; }
+.backup-dialog code { display: block; padding: 12px; border-radius: 6px; background: var(--admin-soft); font-size: 13px; }
+
+@media (max-width: 800px) {
+    .backup-summary { grid-template-columns: 1fr; }
+    .backup-status { border-radius: 0 0 10px 10px; border: 0; border-top: 1px solid var(--admin-line); }
+    .backup-status dl { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; margin-top: 10px; }
+    .backup-status dt { flex: 0 0 100px; margin: 0; }
+    .backup-status dd { flex: 1 1 calc(100% - 110px); margin: 0; font-size: 14px; }
+    .backup-list li { flex-direction: column; align-items: flex-start; gap: 12px; }
+    .backup-fields label { flex-basis: calc(50% - 6px); }
+}
+@media (max-width: 480px) {
+    .backup-fields select, .backup-retention input[type=number] { font-size: 16px; }
+    .backup-manager .admin-toolbar { gap: 12px; }
+    .backup-list .backup-actions { gap: 6px; }
+    .backup-list .backup-actions :is(a,button) { padding-inline: 9px; font-size: 13px; }
+    .backup-status dt { flex-basis: 88px; }
+    .backup-status dd { flex-basis: calc(100% - 98px); }
+    .backup-dialog { padding: 18px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+    .backup-switch input, .backup-switch input::before { transition: transform .2s, background-color .2s; }
+    .backup-running::before { animation: backup-pulse 1.4s ease-in-out infinite; }
+}
+@keyframes backup-pulse { 50% { opacity: .3; } }

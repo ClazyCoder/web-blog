@@ -1,8 +1,8 @@
 import React from 'react';
-import { BoardLayout } from "../layouts";
+import BoardLayout from '../layouts/boardLayout';
 
 const Home: React.FC = () => {
     return <BoardLayout />;
 };
 
-export default Home; 
+export default Home;

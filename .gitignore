@@ -316,3 +316,10 @@ venv/
 
 # AI
 CLAUDE.md
+
+# Private blog backups and scheduler state
+/backups/
+/server/backups/
+/server/icon-files/
+web-blog-*.zip
+.web-blog-backup.*

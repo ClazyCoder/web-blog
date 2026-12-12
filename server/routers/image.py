@@ -3,20 +3,24 @@
 """
 
 from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
+from fastapi.responses import FileResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func, and_
 from pathlib import Path
 import uuid
 from datetime import datetime
 import re
-import io
+from io import BytesIO
 import logging
+import warnings
 from PIL import Image as PILImage, ImageOps
 import os
-from auth import get_current_user
+from auth import get_current_user, get_current_user_optional
 from db.session import get_db
 from models.image import Image
+from models.post import Post
 from services.image_cleanup import run_cleanup, ORPHAN_TTL_HOURS, SOFT_DELETE_TTL_DAYS
+from services.post_visuals import replace_thumbnail_reference
 from rate_limit import limiter
 
 logger = logging.getLogger(__name__)
@@ -25,6 +29,7 @@ router = APIRouter(
     prefix="/api/upload",
     tags=["image"]
 )
+files_router = APIRouter(tags=["image"])
 
 # 업로드 디렉토리 설정
 UPLOAD_DIR = Path("uploads/images")
@@ -35,6 +40,44 @@ ALLOWED_EXTENSIONS = {".jpg", ".jpeg", ".png", ".gif", ".webp"}
 
 # 최대 파일 크기 (5MB)
 MAX_FILE_SIZE = 5 * 1024 * 1024
+MAX_IMAGE_PIXELS = 25_000_000
+IMAGE_FORMATS = {".jpg": "JPEG", ".jpeg": "JPEG", ".png": "PNG",
+                 ".gif": "GIF", ".webp": "WEBP"}
+
+
+async def visible_image(filename: str, current_user: dict | None, db: AsyncSession) -> Image:
+    if not re.fullmatch(r"[A-Za-z0-9_.-]+", filename):
+        raise HTTPException(404, "Image not found")
+    stmt = select(Image).where(
+        Image.storage_key == f"images/{filename}", Image.deleted_at.is_(None),
+    )
+    if not current_user:
+        stmt = stmt.join(Post).where(*Post.public_conditions(), Image.is_temporary.is_(False))
+    image = (await db.execute(stmt)).scalar_one_or_none()
+    if image is None:
+        raise HTTPException(404, "Image not found")
+    return image
+
+
+@files_router.api_route("/uploads/images/{filename}", methods=["GET", "HEAD"])
+@limiter.limit("60/minute")
+async def get_image_file(
+    request: Request,
+    filename: str,
+    current_user: dict | None = Depends(get_current_user_optional),
+    db: AsyncSession = Depends(get_db),
+):
+    image = await visible_image(filename, current_user, db)
+    file_path = (UPLOAD_DIR / image.filename).resolve()
+    if not file_path.is_relative_to(UPLOAD_DIR.resolve()) or not file_path.is_file():
+        raise HTTPException(404, "Image not found")
+    # Never trust a client-supplied content type stored by older upload versions.
+    media_type = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png",
+                  ".gif": "image/gif", ".webp": "image/webp"}.get(file_path.suffix.lower())
+    if not media_type:
+        raise HTTPException(404, "Image not found")
+    return FileResponse(file_path, media_type=media_type,
+                        headers={"Cache-Control": "private, no-store"})
 
 # 이미지 최적화 설정
 MAX_IMAGE_DIMENSION = 1920  # 최대 너비/높이 (픽셀)
@@ -165,13 +208,12 @@ def optimize_image(file_path: Path) -> tuple[int, int | None, int | None]:
 
     except Exception as e:
         logger.warning(f"Image optimization failed for {file_path.name}: {e}")
-        # 최적화 실패 시 원본 유지, 크기 정보만 시도
+        # 최적화 실패 = 파일이 손상됨 → 삭제하고 예외 전파
         try:
-            with PILImage.open(file_path) as img:
-                w, h = img.size
-            return file_path.stat().st_size, w, h
-        except Exception:
-            return file_path.stat().st_size, None, None
+            file_path.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise
 
 
 @router.post("/image")
@@ -211,16 +253,40 @@ async def upload_image(
             detail="Invalid image file. Allowed formats: jpg, jpeg, png, gif, webp"
         )
 
+    file_path = None
     try:
-        # 파일 크기 체크
-        content = await file.read()
-        file_size = len(content)
-
-        if file_size > MAX_FILE_SIZE:
+        # 파일 크기 체크 (스트리밍 방식, 메모리 보호)
+        chunks = []
+        total = 0
+        chunk_size = 64 * 1024  # 64 KB
+        while True:
+            chunk = await file.read(chunk_size)
+            if not chunk:
+                break
+            total += len(chunk)
+            if total > MAX_FILE_SIZE:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"File size exceeds maximum allowed size of {MAX_FILE_SIZE // (1024 * 1024)}MB"
+                )
+            chunks.append(chunk)
+        content = b"".join(chunks)
+        # 실제 이미지 포맷 검증 (magic bytes)
+        try:
+            with warnings.catch_warnings():
+                warnings.simplefilter("error", PILImage.DecompressionBombWarning)
+                with PILImage.open(BytesIO(content)) as probe:
+                    if (probe.format != IMAGE_FORMATS[Path(file.filename).suffix.lower()]
+                            or probe.width * probe.height > MAX_IMAGE_PIXELS):
+                        raise ValueError("Unsupported image format or dimensions")
+                    detected_mime = PILImage.MIME[probe.format]
+                    probe.verify()
+        except Exception:
             raise HTTPException(
                 status_code=400,
-                detail=f"File size exceeds maximum allowed size of {MAX_FILE_SIZE / (1024*1024)}MB"
+                detail="File is not a valid image"
             )
+        file_size = len(content)
 
         # 고유한 파일명 생성 (storage_key)
         unique_filename = generate_unique_filename(
@@ -240,7 +306,7 @@ async def upload_image(
             storage_key=storage_key,  # 실제 저장 경로
             original_filename=file.filename or "image.jpg",
             file_size=file_size,
-            mime_type=file.content_type,
+            mime_type=detected_mime,
             width=width,
             height=height,
             is_temporary=True,  # 게시글에 연결되지 않은 임시 이미지
@@ -267,44 +333,41 @@ async def upload_image(
 
     except HTTPException:
         raise
-    except Exception as e:
+    except Exception:
         await db.rollback()
+        logger.exception("Failed to upload image")
         # 에러 발생 시 파일 삭제
         if file_path and file_path.exists():
             file_path.unlink()
         raise HTTPException(
             status_code=500,
-            detail=f"Failed to upload image: {str(e)}"
+            detail="Internal server error"
         )
     finally:
         await file.close()
 
 
 @router.get("/temp/{filename}")
+@limiter.limit("60/minute")
 async def get_temp_image_info(
+    request: Request,
     filename: str,
+    current_user: dict | None = Depends(get_current_user_optional),
     db: AsyncSession = Depends(get_db)
 ):
     """
     임시 이미지 정보 조회 (파일명으로)
     """
-    # DB에서 이미지 정보 조회 (storage_key 정확 매칭)
-    stmt = select(Image).filter(
-        Image.storage_key == f"images/{filename}",
-        Image.deleted_at.is_(None)
-    )
-    result = await db.execute(stmt)
-    image = result.scalar_one_or_none()
-
-    if not image:
-        raise HTTPException(status_code=404, detail="Image not found")
+    image = await visible_image(filename, current_user, db)
 
     base_url = os.getenv("BASE_URL", "http://localhost:8000")
     return image.to_dict(base_url)
 
 
 @router.delete("/image/{filename}")
+@limiter.limit("60/minute")
 async def delete_image(
+    request: Request,
     filename: str,
     current_user: dict = Depends(get_current_user),
     db: AsyncSession = Depends(get_db)
@@ -317,20 +380,25 @@ async def delete_image(
         current_user: 현재 로그인한 사용자 (JWT 검증)
         db: 비동기 데이터베이스 세션
     """
-    # DB에서 이미지 정보 조회 (storage_key 정확 매칭)
-    stmt = select(Image).filter(Image.storage_key == f"images/{filename}")
-    result = await db.execute(stmt)
-    image = result.scalar_one_or_none()
-
+    # Keep the same post-before-image lock order as editing and MCP approval.
+    key = f"images/{filename}"
+    owner = await db.scalar(select(Image.post_id).where(Image.storage_key == key))
+    post = None
+    if owner:
+        post = await db.scalar(select(Post).where(Post.id == owner).with_for_update())
+    image = await db.scalar(select(Image).where(Image.storage_key == key).with_for_update())
     if not image:
         raise HTTPException(status_code=404, detail="Image not found")
+    if image.post_id != owner:
+        raise HTTPException(409, "Image ownership changed")
 
     try:
+        if post:
+            post.thumbnail_source = replace_thumbnail_reference(post.thumbnail_source, key)
         # 실제 파일 삭제
         # storage_key에서 실제 파일 경로 추출
         file_path = UPLOAD_DIR / image.filename
-        if file_path.exists():
-            file_path.unlink()
+        file_path.unlink(missing_ok=True)
 
         # DB에서 소프트 삭제 (개선: deleted_at 사용)
         image.deleted_at = datetime.now()
@@ -340,18 +408,21 @@ async def delete_image(
             "success": True,
             "message": f"Image {filename} deleted successfully"
         }
-    except Exception as e:
+    except Exception:
         await db.rollback()
+        logger.exception("Failed to delete image")
         raise HTTPException(
             status_code=500,
-            detail=f"Failed to delete image: {str(e)}"
+            detail="Internal server error"
         )
 
 
 # ==================== 관리 엔드포인트 ====================
 
 @router.get("/admin/orphans")
+@limiter.exempt
 async def get_orphan_stats(
+    request: Request,
     current_user: dict = Depends(get_current_user),
     db: AsyncSession = Depends(get_db)
 ):
@@ -387,6 +458,7 @@ async def get_orphan_stats(
             Image.post_id.is_(None),
             Image.deleted_at.is_(None),
             Image.created_at < cutoff,
+            Image.mcp_managed.is_(False),
         )
     )
     expired_count = (await db.execute(expired_stmt)).scalar() or 0
@@ -403,6 +475,7 @@ async def get_orphan_stats(
         and_(
             Image.deleted_at.isnot(None),
             Image.deleted_at < purge_cutoff,
+            Image.mcp_managed.is_(False),
         )
     )
     purgeable_count = (await db.execute(purgeable_stmt)).scalar() or 0
@@ -421,7 +494,9 @@ async def get_orphan_stats(
 
 
 @router.get("/admin/orphans/list")
+@limiter.exempt
 async def get_orphan_list(
+    request: Request,
     current_user: dict = Depends(get_current_user),
     db: AsyncSession = Depends(get_db)
 ):
@@ -452,7 +527,9 @@ async def get_orphan_list(
 
 
 @router.post("/admin/cleanup")
+@limiter.limit("60/minute")
 async def trigger_cleanup(
+    request: Request,
     current_user: dict = Depends(get_current_user),
 ):
     """

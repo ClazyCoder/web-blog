@@ -5,17 +5,24 @@ description = "Web Blog Server"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
-    "fastapi[standard]>=0.128.4",
-    "python-multipart>=0.0.22",
-    "python-jose[cryptography]>=3.3.0",
+    "fastapi[standard]>=0.141.1",
+    "python-multipart>=0.0.32",
+    "python-jose[cryptography]>=3.5.0",
     "bcrypt>=4.0.0",
-    "pillow>=10.4.0",
+    "pillow>=12.3.0",
     "alembic>=1.18.3",
-    "python-dotenv>=1.2.1",
+    "python-dotenv>=1.2.3",
     "asyncpg>=0.31.0",
+    "sqlalchemy[asyncio]>=2.0,<3",
     "aiosqlite>=0.20.0",
     "slowapi>=0.1.9",
     "redis>=7.1.1",
+    "nh3>=0.3.6",
+    "markdown-it-py>=4,<5",
+    "mcp==1.30.0",
+    "PyJWT[crypto]>=2.12,<3",
+    "tzdata>=2026.6",
+    "filelock>=4.5.1",
 ]
 
 [project.optional-dependencies]

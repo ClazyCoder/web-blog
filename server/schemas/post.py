@@ -2,40 +2,45 @@
 게시글 Pydantic 스키마
 """
 
-from typing import Optional, List
-from pydantic import BaseModel, Field, field_validator
+from typing import Annotated, Optional, List
 import re
 
+import nh3
+from pydantic import AfterValidator, BaseModel, Field, field_validator
+from services.post_visuals import validate_thumbnail_source
 
-SCRIPT_TAG_RE = re.compile(r"<script\b[^>]*>.*?</script\s*>", re.IGNORECASE | re.DOTALL)
-BLOCKED_TAG_RE = re.compile(r"</?(?:iframe|object|embed|meta|link|base)\b[^>]*>", re.IGNORECASE)
-EVENT_HANDLER_ATTR_RE = re.compile(
-    r"\s+on[a-zA-Z0-9_-]+\s*=\s*(?:\"[^\"]*\"|'[^']*'|[^\s>]+)",
-    re.IGNORECASE,
-)
-DANGEROUS_URL_ATTR_RE = re.compile(
-    r"\s+(?:href|src|xlink:href|formaction)\s*=\s*"
-    r"(?:\"(?:\s*(?:javascript:|data:text/html)[^\"]*)\""
-    r"|'(?:\s*(?:javascript:|data:text/html)[^']*)'"
-    r"|(?:\s*(?:javascript:|data:text/html)[^\s>]+))",
-    re.IGNORECASE,
-)
+ThumbnailSource = Annotated[str, Field(max_length=2054), AfterValidator(validate_thumbnail_source)]
+
+
+# Allowlist: only formatting tags meaningful in blog markdown.
+# Script, iframe, object, embed, base, link, meta are blocked by default in nh3.
+_ALLOWED_TAGS = {
+    "p", "br", "b", "i", "em", "strong", "a", "ul", "ol", "li",
+    "blockquote", "code", "pre", "h1", "h2", "h3", "h4", "h5", "h6",
+    "hr", "img", "table", "thead", "tbody", "tr", "th", "td",
+    "sub", "sup", "mark", "abbr", "details", "summary",
+}
+_ALLOWED_ATTRS = {
+    "a": {"href", "title", "rel"},
+    "img": {"src", "alt", "title", "width", "height"},
+    "*": {"class", "id"},
+}
 
 
 def sanitize_html_input(value: str) -> str:
-    """
-    XSS 방지용 최소 정제 함수.
-    - 일반 텍스트는 보존
-    - 실제 HTML 태그/script/event-attr/dangerous URL 속성만 제거
-    """
+    """XSS 방지: nh3 라이브러리를 이용한 HTML 정제"""
     if not value:
         return value
-
-    cleaned = SCRIPT_TAG_RE.sub("", value)
-    cleaned = BLOCKED_TAG_RE.sub("", cleaned)
-    cleaned = EVENT_HANDLER_ATTR_RE.sub("", cleaned)
-    cleaned = DANGEROUS_URL_ATTR_RE.sub("", cleaned)
-    return cleaned
+    if "<" not in value:
+        return value
+    # Preserve angle-bracketed destinations in inline images and reference
+    # definitions before nh3 can interpret the URL as an HTML tag.
+    value = re.sub(
+        r"(!\[[^\]\n]*\]\(\s*|\[[^\]\n]{1,999}\]:[ \t]*(?:\r?\n[ \t]*)?)"
+        r"""<((?:https?://|/uploads/images/)[^\s<>"'\\]+)>""",
+        r"\1\2", value,
+    )
+    return nh3.clean(value, tags=_ALLOWED_TAGS, attributes=_ALLOWED_ATTRS, link_rel=None)
 
 
 class PostCreate(BaseModel):
@@ -47,8 +52,9 @@ class PostCreate(BaseModel):
     tags: List[str] = Field(default_factory=list, description="태그 배열")
     status: str = Field("draft", description="게시 상태: draft, published")
     is_secret: bool = Field(False, description="비밀글 여부")
+    thumbnail_source: ThumbnailSource | None = None
     
-    @field_validator('title', 'content')
+    @field_validator('title', 'content', 'excerpt')
     @classmethod
     def sanitize_html(cls, v):
         return sanitize_html_input(v)
@@ -89,8 +95,9 @@ class PostUpdate(BaseModel):
     tags: Optional[List[str]] = None
     status: Optional[str] = None
     is_secret: Optional[bool] = None
+    thumbnail_source: ThumbnailSource | None = None
     
-    @field_validator('title', 'content')
+    @field_validator('title', 'content', 'excerpt')
     @classmethod
     def sanitize_html(cls, v):
         return sanitize_html_input(v)
@@ -154,7 +161,8 @@ class PostResponse(BaseModel):
     is_secret: bool = False
     is_published: bool  # 편의성 property
     view_count: int
-    thumbnail: Optional[str] = None  # 첫 번째 이미지 URL (썸네일)
+    thumbnail: Optional[str] = None
+    thumbnail_source: Optional[str] = None
     images: List[ImageResponse] = []  # 연결된 이미지 목록 (상세 조회 시)
     created_at: str
     updated_at: str

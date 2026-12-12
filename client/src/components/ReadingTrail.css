@@ -1,0 +1,22 @@
+.reading-trail {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.reading-trail .trail-cat {
+  transform-box: view-box;
+  /* Stop just before the cabin door. Percentages use the SVG viewBox width. */
+  transform: translateX(calc(77% * clamp(0, var(--read-progress, 0), 1)));
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .reading-trail .trail-stars { animation: trail-glimmer 2.4s ease-in-out 2; }
+  .reading-trail .trail-lights { animation: trail-glimmer 3.2s ease-in-out .6s 2; }
+}
+
+@keyframes trail-glimmer {
+  50% { opacity: .3; }
+}
