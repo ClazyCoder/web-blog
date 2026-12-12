@@ -1,0 +1,137 @@
+.code-block {
+  --code-gutter: 1rem;
+  --code-line: #274138;
+  --code-bg: #081713;
+  container-type: inline-size;
+  min-width: 0;
+  margin-block: 1.2em;
+  overflow: hidden;
+  background: var(--code-bg);
+  color: #e0ede7;
+  border: 1px solid var(--code-line);
+  border-radius: 9px;
+  font-style: normal;
+  letter-spacing: normal;
+  text-align: left;
+}
+
+.code-block__tools {
+  display: flex;
+  align-items: center;
+  gap: .25rem;
+  min-height: 2.25rem;
+  padding-inline: var(--code-gutter) .375rem;
+  background: #10261f;
+  border-bottom: 1px solid var(--code-line);
+  color: var(--mint);
+  user-select: none;
+}
+
+.code-block__tools > svg { flex-shrink: 0; }
+.code-block__language {
+  margin: 0 auto 0 .25rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #c1d8cc;
+  font: 600 .75rem/1.2 var(--terminal-font);
+  text-transform: uppercase;
+  letter-spacing: .08em;
+}
+
+.code-block__tools button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  min-height: 1.875rem;
+  padding-inline: .5rem;
+  gap: .35rem;
+  border-radius: 5px;
+  color: #b6cdc2;
+  font-size: .75rem;
+  font-weight: 500;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
+.code-block__tools button svg {
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.65;
+}
+
+.code-block__tools button:enabled:hover { background: #203d33; color: white; }
+.code-block__tools button:disabled { opacity: .55; }
+.code-block__tools button[aria-pressed="true"],
+.code-block__tools button[data-state="copied"] { background: #1b4131; color: var(--mint); }
+.code-block__tools button[data-state="error"] { background: #492e29; color: #ffb5a6; }
+.code-block__tools button:focus-visible,
+.code-block__source:focus-visible { outline: 2px solid var(--mint); outline-offset: -2px; }
+
+.code-block__source {
+  margin: 0;
+  padding: .8rem var(--code-gutter);
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
+  scrollbar-color: #527768 var(--code-bg);
+  font: .875rem/1.6 var(--terminal-font);
+  font-variant-ligatures: none;
+  tab-size: 4;
+  white-space: pre;
+  word-break: normal;
+}
+
+.code-block__source[data-wrapped="true"] {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.code-block__source[data-wrapped="false"] > code { min-width: max-content; }
+
+/* Only the pre element scrolls. Keep highlighted and plain fences on the same grid. */
+.code-block .code-block__source > code {
+  display: block;
+  overflow: visible;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  white-space: inherit;
+}
+
+.code-block .hljs-comment { color: #92ad9f; }
+.code-block .hljs-section { color: #81befb; }
+
+@container (width < 20rem) {
+  .code-block__wrap-label { display: none; }
+}
+
+@media (max-width: 639px) {
+  .code-block { --code-gutter: .75rem; }
+  .code-block__source { font-size: .8125rem; }
+}
+
+@media (pointer: coarse) {
+  .code-block__tools button { min-width: 2.5rem; min-height: 2.5rem; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .code-block__tools button {
+    transition: color .15s, background-color .15s, transform .15s;
+  }
+  .code-block__tools button:active { transform: scale(.95); }
+  .code-block__tools [data-state="copied"] path {
+    stroke-dasharray: 1;
+    animation: code-copied .28s ease-out;
+  }
+  .code-block__tools [data-state="error"] svg { animation: code-error .25s ease-out; }
+  .code-block__tools:hover > svg path:last-child { animation: code-prompt .7s steps(2) 2; }
+}
+
+@keyframes code-copied { from { stroke-dashoffset: 1; } }
+@keyframes code-error { 25%, 75% { transform: translateX(-2px); } 50% { transform: translateX(2px); } }
+@keyframes code-prompt { 50% { opacity: .15; } }

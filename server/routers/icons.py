@@ -5,12 +5,14 @@ from fastapi import APIRouter, Depends, Form, HTTPException, Path, Request, Resp
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.concurrency import run_in_threadpool
 
 from auth import get_current_user, get_current_user_optional
 from db.session import get_db
 from models.icon import Icon
 from models.post import Post
 from rate_limit import limiter
+from services.icon_storage import read_icon
 from services.post_visuals import (
     MAX_ICON_BYTES, create_icon, delete_icon, list_icons, rename_icon,
 )
@@ -82,7 +84,11 @@ async def get_icon_file(request: Request, icon_id: IconId, db: Database,
     icon = await db.scalar(stmt)
     if icon is None:
         raise HTTPException(404, "아이콘을 찾을 수 없습니다.")
-    return Response(icon.data, media_type=icon.mime_type, headers={
+    try:
+        data = await run_in_threadpool(read_icon, icon.storage_key, icon.sha256)
+    except (OSError, ValueError):
+        raise HTTPException(404, "아이콘 파일을 확인할 수 없습니다.") from None
+    return Response(data, media_type=icon.mime_type, headers={
         "Content-Security-Policy": "default-src 'none'; sandbox; frame-ancestors 'none'",
         "X-Content-Type-Options": "nosniff",
         "Cross-Origin-Resource-Policy": "same-site",

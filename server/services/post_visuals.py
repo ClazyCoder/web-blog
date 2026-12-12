@@ -1,4 +1,5 @@
 """Shared post artwork rules. Callers own the surrounding REST or MCP transaction."""
+import hashlib
 from html.parser import HTMLParser
 import os
 import re
@@ -14,6 +15,7 @@ from models.icon import Icon, icon_url
 from models.image import Image
 from models.post import Post
 from services.icon_files import MAX_ICON_BYTES, prepare_icon
+from services.icon_storage import write_icon, read_icon, track_icon_file
 
 BUILTIN_ICONS = ("server", "monitor", "kubernetes", "camera", "chip", "bot", "cat")
 MAX_ICON_NAME = 80
@@ -110,8 +112,13 @@ async def resolve_thumbnail_source(db: AsyncSession, source: str | None, content
     kind, value = source.split(":", 1)
     if kind == "icon":
         # Serialize choosing and deleting the same icon, including draft assignments.
-        if await db.scalar(select(Icon.id).where(Icon.id == int(value)).with_for_update()) is None:
+        icon = await db.scalar(select(Icon).where(Icon.id == int(value)).with_for_update())
+        if icon is None:
             raise HTTPException(422, "선택한 아이콘을 찾을 수 없습니다.")
+        try:
+            await run_in_threadpool(read_icon, icon.storage_key, icon.sha256)
+        except (OSError, ValueError):
+            raise HTTPException(422, "선택한 아이콘 파일을 확인할 수 없습니다.") from None
         return source
 
     urls = _body_images(content)
@@ -160,8 +167,13 @@ async def create_icon(db: AsyncSession, name: str, data: bytes) -> Icon:
         normalized, mime = await run_in_threadpool(prepare_icon, data)
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from None
-    icon = Icon(name=name, mime_type=mime, data=normalized)
+    try:
+        key = await run_in_threadpool(write_icon, normalized, mime)
+    except (OSError, ValueError):
+        raise HTTPException(503, "아이콘 저장소에 파일을 저장할 수 없습니다.") from None
+    icon = Icon(name=name, mime_type=mime, storage_key=key, sha256=hashlib.sha256(normalized).hexdigest())
     db.add(icon)
+    track_icon_file(db, key, created=True)
     await db.flush()
     return icon
 
@@ -189,11 +201,11 @@ async def delete_icon(db: AsyncSession, icon_id: int) -> None:
     if await db.scalar(use.limit(1)) is not None:
         raise HTTPException(409, "게시글에서 사용 중인 아이콘은 삭제할 수 없습니다.")
     await db.delete(icon)
+    track_icon_file(db, icon.storage_key, created=False)
     await db.flush()
 
 
 async def list_icons(db: AsyncSession, *, icon_id: int | None = None) -> list[dict]:
-    # Never materialize image blobs for the picker or the management list.
     query = (
         select(Icon.id, Icon.name, Icon.mime_type, func.count(Post.id).label("usage_count"))
         .outerjoin(Post, (Post.thumbnail_source == literal("icon:") + cast(Icon.id, String))

@@ -54,6 +54,7 @@ html {
 
 /* prefers-reduced-motion 대응 */
 @media (prefers-reduced-motion: reduce) {
+  .skeleton-shimmer,
   .animate-fade-in-up,
   .animate-fade-in {
     animation: none !important;
@@ -82,103 +83,62 @@ code {
   overflow-y: hidden;
 }
 
-/* Markdown 콘텐츠 다크모드 스타일 */
-.dark {
-  .markdown-content {
-    color: #e5e7eb;
-  }
+/* 에디터 미리보기 다크모드 */
+.dark .markdown-content:not(.article-prose) {
+  color: #e5e7eb;
 
-  .markdown-content h1,
-  .markdown-content h2,
-  .markdown-content h3,
-  .markdown-content h4,
-  .markdown-content h5,
-  .markdown-content h6 {
+  h1,
+  h2,
+  h3,
+  h4,
+  h5,
+  h6 {
     color: #f9fafb;
   }
 
-  .markdown-content a {
+  a {
     color: #34d399;
   }
 
-  .markdown-content a:hover {
+  a:hover {
     color: #6ee7b7;
   }
 
-  .markdown-content strong {
+  strong {
     color: #f9fafb;
   }
 
-  .markdown-content code:not(.hljs) {
+  :not(pre) > code {
     background-color: #374151;
     color: #e5e7eb;
   }
 
-  .markdown-content blockquote {
+  blockquote {
     color: #d1d5db;
     border-left-color: #4b5563;
   }
 
-  .markdown-content table th {
+  table th {
     background-color: #374151;
     border-color: #4b5563;
     color: #f9fafb;
   }
 
-  .markdown-content table td {
+  table td {
     border-color: #4b5563;
     color: #e5e7eb;
   }
 
-  .markdown-content hr {
+  hr {
     border-color: #4b5563;
   }
 
   /* KaTeX 수식 다크모드 스타일 */
-  .markdown-content .katex,
-  .markdown-content .katex-display {
+  .katex,
+  .katex-display {
     color: #e5e7eb;
   }
 
-}
-
-/* 코드 패널: 본문 테마와 분리된 읽기 전용 작업창 */
-.code-block pre {
-  scrollbar-color: #475569 #111827;
-  scrollbar-width: thin;
-}
-
-.code-block pre::-webkit-scrollbar {
-  height: 10px;
-}
-
-.code-block pre::-webkit-scrollbar-track {
-  background: #111827;
-}
-
-.code-block pre::-webkit-scrollbar-thumb {
-  background: #475569;
-  border: 3px solid #111827;
-  border-radius: 999px;
-}
-
-.code-block code.hljs {
-  display: block;
-  overflow: visible;
-  padding: 0;
-  background: transparent;
-}
-
-/* Keep prose at a comfortable measure while diagrams, code and tables stay wide. */
-.article-prose > :where(p, h1, h2, h3, h4, h5, h6, ul, ol, blockquote) {
-  max-width: 48rem;
-  margin-inline: auto;
-  word-break: keep-all;
-  overflow-wrap: anywhere;
-}
-
-.article-prose > :where(ul, ol, blockquote) {
-  line-height: 1.75;
 }
 
 /* Native links keep cards usable with a keyboard and the browser's link menu. */

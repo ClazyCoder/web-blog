@@ -1,14 +1,23 @@
 # ============================================
 # FastAPI Server with uv
 # ============================================
-FROM python:3.12-slim
+FROM python:3.12-slim-trixie
 
 WORKDIR /app
 
-# 시스템 패키지 설치 (PostgreSQL 클라이언트 라이브러리)
-RUN apt-get update && \
-    apt-get install -y --no-install-recommends libpq-dev && \
+# Use pg_dump from the server's PostgreSQL major release.
+RUN set -eu; \
+    apt-get update; \
+    apt-get install -y --no-install-recommends ca-certificates curl gpg; \
+    key=/etc/apt/keyrings/postgresql.asc; \
+    curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc -o "$key"; \
+    test "$(gpg --batch --show-keys --with-colons "$key" | awk -F: '/^fpr:/{print $10; exit}')" = B97B0AFCAA1A47F044F244A07FCC7D46ACCC4CF8; \
+    echo "deb [signed-by=$key] https://apt.postgresql.org/pub/repos/apt trixie-pgdg main" > /etc/apt/sources.list.d/pgdg.list; \
+    apt-get update; \
+    apt-get install -y --no-install-recommends libpq-dev postgresql-client-18; \
     rm -rf /var/lib/apt/lists/*
+ENV PATH="/usr/lib/postgresql/18/bin:${PATH}"
+RUN pg_dump --version
 
 # uv 설치
 RUN pip install --no-cache-dir uv

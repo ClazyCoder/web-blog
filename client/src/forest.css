@@ -319,13 +319,7 @@ button:enabled { cursor: pointer; }
 .visual-dialog img { width: 100%; max-height: 73dvh; object-fit: contain; background: #fff; }
 html:has(.visual-dialog[open]) { overflow: hidden; }
 
-.article-heading { border-bottom: 1px solid var(--forest-line); padding-bottom: 26px; }
-.article-heading h1 { letter-spacing: -.045em; line-height: 1.4; margin-top: 20px; }
-.article-prose { line-height: 1.8; }
-.article-prose > p { line-height: 1.9; }
-.article-prose > blockquote { border-color: var(--forest-accent); }
 .markdown-content img { background: #f8fbf8; }
-.article-prose > h2 { margin-block: 2em .8em; letter-spacing: -.035em; }
 .forest-login { border-radius: 16px; background: var(--forest-surface); border: 1px solid var(--forest-line); padding: clamp(22px, 5vw, 40px); }
 .forest-login .pixel-heading::before { content: none; }
 .forest-login > div:first-child svg { background: var(--ink); padding: 7px; border-radius: 9px; }
