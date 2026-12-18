@@ -48,7 +48,10 @@ npm run dev      # 개발 서버
 npm run build    # 프로덕션 빌드
 npm run preview  # 빌드 결과 확인
 npm run lint     # ESLint
+npm run icons    # 사이트 아이콘 재생성 (ImageMagick 7 필요)
 ```
+
+사이트 로고를 변경할 때는 `public/forest-cat.svg`를 수정한 뒤 `npm run icons`를 실행합니다. 파비콘, 모바일 홈 화면 아이콘, Windows 앱 아이콘과 타일, 기본 공유 이미지가 함께 갱신됩니다. 생성된 파일도 저장소에 포함하므로 일반 빌드에는 ImageMagick이 필요하지 않습니다.
 
 ## 환경 변수
 
